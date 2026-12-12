@@ -1,0 +1,6 @@
+{
+  "name": "Persuari",
+  "description": "Persuari — tempat untuk berhenti sejenak. Semesta digital pribadi berisi jurnal, arsip media, tulisan, koleksi, produktivitas, dan sahabat AI Lunari.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

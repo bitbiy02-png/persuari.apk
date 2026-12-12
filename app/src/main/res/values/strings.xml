@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Persuari</string>
+    <string name="ai_companion_name">Lunari</string>
+    <string name="ai_companion_subtitle">Sahabat AI Persuari • Tempat untuk berhenti sejenak</string>
+    <string name="ai_open_assistant_desc">Buka Asisten AI Lunari</string>
+    <string name="ai_minimize_assistant_desc">Perkecil Asisten AI</string>
+    <string name="ai_close_assistant_desc">Tutup Asisten AI</string>
+    <string name="ai_mic_permission_rationale">Izin mikrofon diperlukan agar kamu bisa berbicara langsung dengan Lunari.</string>
+    <string name="ai_live_call_label">Live Call</string>
+    <string name="ai_live_call_subtitle">Panggilan Suara Real-Time • Gemini Live</string>
+    <string name="ai_live_end_call_desc">Akhiri panggilan Lunari</string>
+    <string name="ai_live_mute_desc">Bisukan atau aktifkan mikrofon</string>
+    <string name="ai_live_speaker_desc">Ganti output speaker atau earpiece</string>
+    <string name="ai_live_transcript_desc">Tampilkan atau sembunyikan transkrip panggilan</string>
+    <string name="ai_rest_mode_desc">Aktifkan atau nonaktifkan mode istirahat Lunari</string>
+    <string name="ai_floating_tap_again_hint">Ketuk lagi untuk chat</string>
+    <string name="ai_voice_settings_title">Pengaturan Suara Lunari</string>
+    <string name="ai_voice_settings_subtitle">Suara yang sama untuk Chat AI &amp; Live Call</string>
+    <string name="ai_voice_settings_desc">Atur suara, kecepatan, dan volume Lunari</string>
+</resources>
