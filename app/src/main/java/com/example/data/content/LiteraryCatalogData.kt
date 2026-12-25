@@ -706,6 +706,8 @@ object LiteraryCatalogData {
                 "https://commons.wikimedia.org/wiki/Special:FilePath/Raden_Saleh_-_Diponegoro_arrest.jpg?width=900" to "#D89A6C"
             "lit_sta_layar" ->
                 "https://commons.wikimedia.org/wiki/Special:FilePath/Long_Room_Interior,_Trinity_College_Dublin,_Ireland_-_Diliff.jpg?width=900" to "#C5A375"
+            "lit_taufik_karangan" ->
+                "https://commons.wikimedia.org/wiki/Special:FilePath/OpenBook.jpg?width=900" to "#D97F62"
             "lit_movement_magical" ->
                 "https://commons.wikimedia.org/wiki/Special:FilePath/Stiftsbibliothek_Admont.jpg?width=900" to "#E5B97A"
             "lit_borges_babel" ->
@@ -720,6 +722,8 @@ object LiteraryCatalogData {
                 "https://commons.wikimedia.org/wiki/Special:FilePath/LOC_Main_Reading_Room_Highsmith.jpg?width=900" to "#F2C879"
             "lit_murakami_solitude" ->
                 "https://commons.wikimedia.org/wiki/Special:FilePath/Gutenberg_Bible.jpg?width=900" to "#89B8D8"
+            "lit_gibran_prophet" ->
+                "https://commons.wikimedia.org/wiki/Special:FilePath/Close-up_open_book.jpg?width=900" to "#E2B576"
             "lit_philosophy_stoic" ->
                 "https://commons.wikimedia.org/wiki/Special:FilePath/La_scuola_di_Atene.jpg?width=900" to "#A4B2F0"
             "lit_philosophy_existential" ->

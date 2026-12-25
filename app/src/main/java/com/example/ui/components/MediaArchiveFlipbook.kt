@@ -15,8 +15,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
@@ -42,6 +48,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -96,15 +104,36 @@ fun MediaArchiveFlipbookExperience(
     val isPhotoArchive = remember(items) { items.isNotEmpty() && items.all { it.type == MediaTypes.PHOTO } }
     val enable3D = appearance.enablePageFlipAnimation && !reduceMotion && !isVideoArchive
 
-    // 0 = Semua, 1 = Landscape, 2 = Portrait (only used for Photo Archive)
-    var photoGroupFilter by remember(archiveTitle) { mutableIntStateOf(0) }
-    val displayedItems = remember(items, isPhotoArchive, photoGroupFilter) {
-        if (!isPhotoArchive || photoGroupFilter == 0) {
+    val landscapePhotos = remember(items, isPhotoArchive) {
+        if (isPhotoArchive) items.filter { resolvePhotoOrientation(it) == MediaOrientation.LANDSCAPE } else emptyList()
+    }
+    val portraitPhotos = remember(items, isPhotoArchive) {
+        if (isPhotoArchive) items.filter { resolvePhotoOrientation(it) != MediaOrientation.LANDSCAPE } else emptyList()
+    }
+
+    // 1 = Landscape (vertical stacked deck ala Arsip Musik), 2 = Portrait (horizontal left-right flipbook)
+    val initialPhotoGroup = remember(items, initialMediaId, isPhotoArchive) {
+        if (!isPhotoArchive) 0
+        else {
+            val clicked = initialMediaId?.let { id -> items.firstOrNull { it.id == id } }
+            when {
+                clicked != null -> if (resolvePhotoOrientation(clicked) == MediaOrientation.LANDSCAPE) 1 else 2
+                landscapePhotos.isNotEmpty() && portraitPhotos.isEmpty() -> 1
+                portraitPhotos.isNotEmpty() && landscapePhotos.isEmpty() -> 2
+                else -> 2 // Default Portrait horizontal flipbook when both exist
+            }
+        }
+    }
+    var photoGroupFilter by remember(archiveTitle, initialPhotoGroup) { mutableIntStateOf(initialPhotoGroup) }
+    val isLandscapeDeckMode = isPhotoArchive && photoGroupFilter == 1
+
+    val displayedItems = remember(items, isPhotoArchive, photoGroupFilter, landscapePhotos, portraitPhotos) {
+        if (!isPhotoArchive) {
             items
         } else if (photoGroupFilter == 1) {
-            items.filter { resolvePhotoOrientation(it) == MediaOrientation.LANDSCAPE }
+            landscapePhotos
         } else {
-            items.filter { resolvePhotoOrientation(it) != MediaOrientation.LANDSCAPE }
+            portraitPhotos
         }
     }
 
@@ -122,9 +151,24 @@ fun MediaArchiveFlipbookExperience(
         initialPage = initialIndex,
         pageCount = { displayedItems.size.coerceAtLeast(1) }
     )
+    val landscapeListState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
-    val currentItem = displayedItems.getOrNull(pagerState.currentPage)
+    // Track focused item accurately for both Landscape vertical deck and Portrait horizontal pager
+    val landscapeFocusedIndex by remember(displayedItems.size, isLandscapeDeckMode) {
+        derivedStateOf {
+            if (!isLandscapeDeckMode || displayedItems.isEmpty()) return@derivedStateOf 0
+            val info = landscapeListState.layoutInfo
+            val vis = info.visibleItemsInfo
+            if (vis.isEmpty()) return@derivedStateOf landscapeListState.firstVisibleItemIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
+            val focalCenter = info.viewportStartOffset + (info.viewportEndOffset - info.viewportStartOffset) * 0.42f
+            vis.minByOrNull { abs((it.offset + it.size * 0.5f) - focalCenter) }?.index
+                ?: landscapeListState.firstVisibleItemIndex.coerceIn(0, (displayedItems.size - 1).coerceAtLeast(0))
+        }
+    }
+    val activePageIndex = if (isLandscapeDeckMode) landscapeFocusedIndex else pagerState.currentPage
+    val currentItem = displayedItems.getOrNull(activePageIndex)
     LaunchedEffect(currentItem?.id) {
         if (currentItem != null) {
             onActiveItemChanged(currentItem)
@@ -332,8 +376,10 @@ fun MediaArchiveFlipbookExperience(
                     Text(
                         text = if (displayedItems.isEmpty()) {
                             "Belum ada foto di kelompok ini"
+                        } else if (isLandscapeDeckMode && isBookOpened) {
+                            "Foto ${activePageIndex + 1} dari ${displayedItems.size}  •  Gulir atas ↕ bawah"
                         } else if (isBookOpened) {
-                            "Halaman ${pagerState.currentPage + 1} dari ${displayedItems.size}  •  Geser untuk membalik"
+                            "Halaman ${activePageIndex + 1} dari ${displayedItems.size}  •  Geser kiri ↔ kanan"
                         } else {
                             "${displayedItems.size} Halaman  •  Ketuk sampul untuk membuka"
                         },
@@ -342,28 +388,30 @@ fun MediaArchiveFlipbookExperience(
                     )
                 }
 
-                if (isPhotoArchive && initialMediaId == null) {
-                    val landscapeCount = remember(items) {
-                        items.count { resolvePhotoOrientation(it) == MediaOrientation.LANDSCAPE }
-                    }
-                    val portraitCount = items.size - landscapeCount
+                if (isPhotoArchive) {
                     Row(
                         modifier = Modifier
                             .padding(top = 8.dp)
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("flipbook_orientation_switcher"),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
-                            0 to "Semua (${items.size})",
-                            1 to "Landscape ($landscapeCount)",
-                            2 to "Portrait ($portraitCount)"
-                        ).forEach { (idx, label) ->
+                            Triple(2, "Portrait (${portraitPhotos.size})", Icons.Rounded.SwapHoriz),
+                            Triple(1, "Landscape (${landscapePhotos.size})", Icons.Rounded.SwapVert)
+                        ).forEach { (idx, label, dirIcon) ->
                             val selected = photoGroupFilter == idx
                             Surface(
-                                modifier = Modifier.clickable {
-                                    photoGroupFilter = idx
-                                    scope.launch { pagerState.scrollToPage(0) }
-                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        photoGroupFilter = idx
+                                        scope.launch {
+                                            if (idx == 1) landscapeListState.scrollToItem(0)
+                                            else pagerState.scrollToPage(0)
+                                        }
+                                    }
+                                    .testTag(if (idx == 1) "flipbook_mode_landscape" else "flipbook_mode_portrait"),
                                 shape = RoundedCornerShape(50),
                                 color = if (selected) uColors.primary else Color.White.copy(alpha = 0.16f),
                                 border = BorderStroke(
@@ -371,12 +419,25 @@ fun MediaArchiveFlipbookExperience(
                                     if (selected) uColors.primary else Color.White.copy(alpha = 0.25f)
                                 )
                             ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White
+                                    )
+                                    Icon(
+                                        imageVector = dirIcon,
+                                        contentDescription = null,
+                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -438,6 +499,128 @@ fun MediaArchiveFlipbookExperience(
                                 scaleY = openAnimScale.value
                             }
                         )
+                    } else if (isLandscapeDeckMode) {
+                        // Landscape Photos: Vertical stacked overlapping deck (Music-Archive-style up & down scroll!)
+                        val snapFlingBehavior = rememberSnapFlingBehavior(lazyListState = landscapeListState)
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { clip = true }
+                                .testTag("flipbook_landscape_vertical_deck")
+                        ) {
+                            val cardHeightDp = 330.dp.coerceAtMost((maxHeight * 0.72f).coerceAtLeast(240.dp))
+                            val deckTopPad = 14.dp
+                            val midFocalTopDp = 64.dp.coerceAtMost((maxHeight - cardHeightDp).coerceAtLeast(deckTopPad))
+                            val deckBottomPad = (maxHeight - cardHeightDp - midFocalTopDp).coerceAtLeast(110.dp)
+
+                            val topPadPx = with(density) { deckTopPad.toPx() }
+                            val cardHalfPx = with(density) { (cardHeightDp * 0.5f).toPx() }
+                            val midFocalCenterPx = with(density) { (midFocalTopDp + cardHeightDp * 0.5f).toPx() }
+                            val blendRangePx = with(density) { (midFocalTopDp - deckTopPad).toPx().coerceAtLeast(1f) }
+                            val centerScrollOffsetPx = with(density) { (midFocalTopDp - deckTopPad).toPx() }.toInt().coerceAtLeast(0)
+
+                            val currentFocalCenterPx by remember(midFocalCenterPx, topPadPx, cardHalfPx, blendRangePx) {
+                                derivedStateOf {
+                                    val topBlend = if (landscapeListState.firstVisibleItemIndex == 0) {
+                                        (1f - (landscapeListState.firstVisibleItemScrollOffset / blendRangePx)).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    lerp(midFocalCenterPx, topPadPx + cardHalfPx, topBlend)
+                                }
+                            }
+
+                            LazyColumn(
+                                state = landscapeListState,
+                                flingBehavior = snapFlingBehavior,
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = deckTopPad,
+                                    bottom = deckBottomPad
+                                ),
+                                verticalArrangement = Arrangement.spacedBy((-88).dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("flipbook_landscape_deck_list")
+                            ) {
+                                itemsIndexed(
+                                    items = displayedItems,
+                                    key = { _, item -> "flip_land_${item.id}" }
+                                ) { index, item ->
+                                    val colName = collections.firstOrNull { it.id == item.collectionId }?.title.orEmpty()
+                                    val dimInfo = rememberImageDimensionInfo(item.filePath)
+                                    val landscapeAspect = dimInfo?.aspectRatio?.takeIf { it > 1.05f }?.coerceIn(1.35f, 1.95f) ?: (16f / 9f)
+                                    val isFocused = index == landscapeFocusedIndex
+
+                                    val zOrder by remember(index) {
+                                        derivedStateOf {
+                                            val info = landscapeListState.layoutInfo
+                                            val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == index }
+                                            if (itemInfo == null) 0f else {
+                                                val focalCenter = info.viewportStartOffset + currentFocalCenterPx
+                                                val dist = abs((itemInfo.offset + itemInfo.size * 0.5f) - focalCenter)
+                                                10000f - dist + (index * 0.015f)
+                                            }
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .zIndex(zOrder)
+                                            .graphicsLayer {
+                                                val info = landscapeListState.layoutInfo
+                                                val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == index }
+                                                if (itemInfo != null) {
+                                                    val focalCenter = info.viewportStartOffset + currentFocalCenterPx
+                                                    val itemCenter = itemInfo.offset + itemInfo.size * 0.5f
+                                                    val span = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1) * 0.44f
+                                                    val rawDist = ((itemCenter - focalCenter) / span).coerceIn(-2.0f, 2.0f)
+                                                    val absDist = abs(rawDist)
+                                                    val t = (absDist / 1.5f).coerceIn(0f, 1f)
+                                                    val smoothT = t * t * (3f - 2f * t)
+                                                    val scale = lerp(1.01f, 0.87f, smoothT)
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                    rotationX = (rawDist * -8.5f).coerceIn(-11f, 11f)
+                                                    translationY = if (rawDist < 0f) {
+                                                        absDist * 14f * density.density
+                                                    } else {
+                                                        -absDist * 9f * density.density
+                                                    }
+                                                    alpha = lerp(1.0f, 0.64f, ((absDist - 0.55f) / 1.25f).coerceIn(0f, 1f))
+                                                    shadowElevation = lerp(24f, 6f, smoothT) * density.density
+                                                } else {
+                                                    shadowElevation = 6f * density.density
+                                                }
+                                                cameraDistance = 14f * density.density
+                                            }
+                                    ) {
+                                        AdaptivePhotoArchiveCard(
+                                            item = item,
+                                            orientation = MediaOrientation.LANDSCAPE,
+                                            aspectRatio = landscapeAspect,
+                                            pageNumber = index + 1,
+                                            totalPages = displayedItems.size,
+                                            collectionName = colName,
+                                            onImageClick = {
+                                                if (isFocused) {
+                                                    lightboxItem = item
+                                                } else {
+                                                    scope.launch {
+                                                        landscapeListState.animateScrollToItem(index, scrollOffset = -centerScrollOffsetPx)
+                                                    }
+                                                }
+                                            },
+                                            onToggleFavorite = { onToggleFavorite(item) },
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                            scrollableContent = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         Box(
                             modifier = Modifier
@@ -448,7 +631,7 @@ fun MediaArchiveFlipbookExperience(
                                     scaleY = openAnimScale.value
                                     rotationY = openAnimRotY.value
                                     transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                    cameraDistance = 18f * density
+                                    cameraDistance = 18f * density.density
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -502,7 +685,7 @@ fun MediaArchiveFlipbookExperience(
                                                     translationX = -clampedOffset * 26.dp.toPx()
                                                     translationY = absOffset * 5.dp.toPx()
                                                     rotationY = (-clampedOffset * 20f).coerceIn(-40f, 40f)
-                                                    cameraDistance = 16f * density
+                                                    cameraDistance = 16f * density.density
                                                     alpha = (1f - absOffset * 0.14f).coerceIn(0.45f, 1f)
                                                 }
                                             },
@@ -541,8 +724,8 @@ fun MediaArchiveFlipbookExperience(
                 }
             }
 
-            // Quick Prev/Next & Page Dots when opened
-            if (isBookOpened && displayedItems.size > 1) {
+            // Quick Prev/Next & Page Dots when opened in horizontal Portrait / Video pager mode
+            if (isBookOpened && !isLandscapeDeckMode && displayedItems.size > 1) {
                 Row(
                     modifier = Modifier
                         .padding(horizontal = 24.dp, vertical = 6.dp),
@@ -617,20 +800,9 @@ fun MediaArchiveFlipbookExperience(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FlipbookDockActionIcon(
-                        icon = Icons.Outlined.MoreHoriz,
-                        contentDescription = "Detail & Sunting",
-                        onClick = { if (currentItem != null) onEditItem(currentItem) }
-                    )
-                    FlipbookDockActionIcon(
                         icon = if (isBookOpened) Icons.Outlined.MenuBook else Icons.Outlined.AutoStories,
                         contentDescription = if (isBookOpened) "Tutup sampul" else "Buka halaman",
                         onClick = { isBookOpened = !isBookOpened }
-                    )
-                    FlipbookDockActionIcon(
-                        icon = Icons.Outlined.Delete,
-                        contentDescription = "Hapus item",
-                        onClick = { if (currentItem != null) onRequestDeleteItem(currentItem) },
-                        testTag = "delete_media_button"
                     )
                     FlipbookDockActionIcon(
                         icon = Icons.Filled.Add,

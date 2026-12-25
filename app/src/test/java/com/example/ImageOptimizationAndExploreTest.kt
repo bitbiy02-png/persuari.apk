@@ -230,7 +230,7 @@ class ImageOptimizationAndExploreTest {
             // Regression: writing custom covers to cards inside IntrinsicSize.Min (writings_panel,
             // books_panel, school_hub, schedule_calendar) previously threw IllegalStateException
             // when HomeCardCoverBackgroundLayer / BoundedAsyncImage used BoxWithConstraints.
-            listOf("hero_slide_0", "writings_panel", "books_panel", "school_hub", "schedule_calendar")
+            listOf("hero_slide_0", "writings_panel", "books_panel", "schedule_calendar")
                 .forEach { cardId ->
                     HomeCardCoverStore.saveCover(context, cardId, config)
                 }
@@ -266,10 +266,7 @@ class ImageOptimizationAndExploreTest {
             composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
             composeRule.onNodeWithText("Jurnal & Esai").assertIsDisplayed()
             composeRule.onNodeWithText("Pustaka & Buku").assertIsDisplayed()
-            composeRule.onNodeWithTag("home_screen")
-                .performScrollToNode(hasTestTag("home_school_hub_card"))
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("home_school_hub_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("home_school_hub_card").assertDoesNotExist()
         } finally {
             HomeCardCoverStore.clearAll(context)
             sampleCover.delete()

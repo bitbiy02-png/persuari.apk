@@ -1,9 +1,6 @@
 package com.example.ui.components
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -186,11 +184,11 @@ fun LunariCoverBanner(
 }
 
 /**
- * Interactive Cover Customizer Modal Sheet inspired by video (0:19-0:23):
- * - "Home" vs "Note" live preview toggle
- * - "Adjust position" pan & zoom interactive canvas
- * - Photo picker (zero-permission PickVisualMedia)
- * - Curated pastel templates & custom color swatches
+ * Clean, simplified Cover Customizer Modal Sheet:
+ * - Direct drag-to-reposition live preview when a photo is selected
+ * - Minimal 2-button media row (Galeri + Berkas) with zero-permission Photo Picker
+ * - Single Zoom slider + Reset when a photo is set
+ * - Unified horizontal template & color swatch strip
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -200,13 +198,14 @@ fun LunariCoverStudioSheet(
     noteSubtitle: String = "",
     onCopyImageUri: suspend (Uri) -> String?,
     onApply: (CoverStyleConfig) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCopyImageUriResult: (suspend (Uri) -> Result<String>)? = null
 ) {
+    val context = LocalContext.current
     val uColors = LocalUniverseColors.current
     val scope = rememberCoroutineScope()
 
     var working by remember(initialConfig) { mutableStateOf(initialConfig) }
-    var adjustPositionMode by remember { mutableStateOf(false) }
     var isImporting by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     val sessionImportedPaths = remember { mutableStateListOf<String>() }
@@ -219,16 +218,35 @@ fun LunariCoverStudioSheet(
         }
     }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
+    val safePicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
             scope.launch {
                 isImporting = true
                 importError = null
-                try {
-                    val copiedPath = runCatching { onCopyImageUri(uri) }.getOrNull()
-                    if (!copiedPath.isNullOrBlank() && File(copiedPath).let { it.exists() && it.length() > 0L }) {
+                val result: Result<String> = if (onCopyImageUriResult != null) {
+                    onCopyImageUriResult(uri)
+                } else {
+                    val customPath = runCatching { onCopyImageUri(uri) }.getOrNull()
+                    if (!customPath.isNullOrBlank() && File(customPath).let { it.exists() && it.length() > 0L }) {
+                        Result.success(customPath)
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            val dir = File(context.filesDir, "universe_media/notes").apply {
+                                if (!exists()) mkdirs()
+                            }
+                            SafeImageProcessor.downsampleAndCompressUri(
+                                context = context,
+                                sourceUri = uri,
+                                destinationFile = File(dir, "note_cover_${System.currentTimeMillis()}.jpg"),
+                                maxDimensionPx = 1080,
+                                jpegQuality = 84,
+                                preferRgb565 = true
+                            ).map { it.absolutePath }
+                        }
+                    }
+                }
+                result.onSuccess { copiedPath ->
+                    if (File(copiedPath).let { it.exists() && it.length() > 0L }) {
                         val previousSessionPath = working.imagePath
                         sessionImportedPaths.add(copiedPath)
                         working = working.copy(
@@ -243,16 +261,20 @@ fun LunariCoverStudioSheet(
                             sessionImportedPaths.remove(previousSessionPath)
                         }
                     } else {
-                        importError = "Gambar gagal dimuat atau format tidak didukung. Silakan coba foto lain."
+                        importError = "Berkas sampul kosong setelah diproses. Coba gambar lain."
                     }
-                } catch (_: Throwable) {
-                    importError = "Gagal memproses gambar. Pastikan memori cukup dan coba lagi."
-                } finally {
-                    isImporting = false
+                }.onFailure { err ->
+                    importError = SafeImageProcessor.describeError(err)
                 }
+                isImporting = false
             }
+        },
+        onError = { errMsg ->
+            importError = errMsg
         }
-    }
+    )
+
+    val hasPhoto = working.imagePath.isNotBlank()
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -276,28 +298,22 @@ fun LunariCoverStudioSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Minimal Header: Title + Primary Save Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Customize Cover",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = PlayfairDisplayFamily,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = uColors.inkPrimary
-                    )
-                    Text(
-                        text = "Pratinjau Home & Catatan + atur posisi gambar",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = uColors.inkMuted
-                    )
-                }
+                Text(
+                    text = "Atur Sampul",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = PlayfairDisplayFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = uColors.inkPrimary
+                )
                 Button(
                     onClick = {
                         val finalPath = working.imagePath
@@ -308,9 +324,11 @@ fun LunariCoverStudioSheet(
                     },
                     enabled = !isImporting,
                     shape = RoundedCornerShape(50),
-                    modifier = Modifier.testTag("cover_studio_apply")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cover_studio_apply")
                 ) {
-                    Text("Simpan")
+                    Text("Simpan", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -331,46 +349,13 @@ fun LunariCoverStudioSheet(
                 }
             }
 
-            // Home | Note Live Preview Mode Toggle Pills (matching video 0:20)
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = uColors.sandSurface,
-                border = BorderStroke(0.8.dp, uColors.hairlineBorder),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Row(
-                    modifier = Modifier.padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("HOME" to "Home", "NOTE" to "Note").forEach { (modeKey, label) ->
-                        val active = working.mode == modeKey
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { working = working.copy(mode = modeKey) }
-                                .testTag("cover_mode_${modeKey.lowercase()}"),
-                            shape = RoundedCornerShape(50),
-                            color = if (active) uColors.primary else Color.Transparent
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else uColors.inkSecondary,
-                                modifier = Modifier.padding(horizontal = 22.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Interactive Preview Frame (Home Card vs Full Note Banner) + Drag to Reposition
-            val isHome = working.mode == "HOME"
+            // Clean Live Preview (direct drag to reposition whenever a photo is set)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (adjustPositionMode) {
-                            Modifier.pointerInput(adjustPositionMode) {
+                        if (hasPhoto) {
+                            Modifier.pointerInput(working.imagePath) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
                                     val w = size.width.coerceAtLeast(1)
@@ -385,112 +370,85 @@ fun LunariCoverStudioSheet(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                if (isHome) {
-                    Surface(
-                        modifier = Modifier.width(190.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = uColors.sandSurface,
-                        border = BorderStroke(1.dp, uColors.hairlineBorder),
-                        shadowElevation = 4.dp
-                    ) {
-                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LunariCoverBanner(
-                                coverConfig = working,
-                                title = noteTitle.ifBlank { "Catatan Pribadi" },
-                                subtitle = noteSubtitle,
-                                height = 165.dp,
-                                cornerRadius = 14.dp,
-                                isHomeMode = true
-                            )
-                            Text(
-                                text = noteTitle.ifBlank { "Pratinjau Kartu Home" },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = uColors.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                        }
-                    }
-                } else {
-                    LunariCoverBanner(
-                        coverConfig = working,
-                        title = noteTitle.ifBlank { "Catatan Pribadi" },
-                        subtitle = noteSubtitle,
-                        height = 175.dp,
-                        cornerRadius = 18.dp,
-                        isHomeMode = false
-                    )
-                }
+                LunariCoverBanner(
+                    coverConfig = working,
+                    title = noteTitle.ifBlank { "Catatan Pribadi" },
+                    subtitle = noteSubtitle,
+                    height = 185.dp,
+                    cornerRadius = 18.dp,
+                    isHomeMode = false
+                )
 
-                if (adjustPositionMode) {
+                if (hasPhoto) {
                     Surface(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 8.dp),
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp),
                         shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.65f)
+                        color = Color.Black.copy(alpha = 0.56f)
                     ) {
                         Text(
-                            text = "Geser sampul untuk mengatur posisi",
+                            text = "Geser untuk atur posisi",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
-            // Actions Row: Choose Photo, Adjust Position, Remove Cover
+            // Clean 2-Button Action Row: Galeri | Berkas
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                FilledTonalButton(
+                    onClick = { safePicker.launchGallery() },
                     enabled = !isImporting,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("cover_pick_photo_button")
                 ) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isImporting) "Memuat..." else "Foto Sampul", fontSize = 12.sp)
+                    Icon(Icons.Outlined.AddPhotoAlternate, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isImporting) "Memuat..." else if (hasPhoto) "Ganti Foto" else "Pilih Foto")
                 }
 
                 OutlinedButton(
-                    onClick = { adjustPositionMode = !adjustPositionMode },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (adjustPositionMode) uColors.primarySoft else Color.Transparent
-                    ),
+                    onClick = { safePicker.launchFiles() },
+                    enabled = !isImporting,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, uColors.hairlineBorder),
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("cover_adjust_position_button")
+                        .heightIn(min = 48.dp)
+                        .testTag("cover_pick_files_button")
                 ) {
-                    Icon(Icons.Outlined.OpenWith, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Adjust position", fontSize = 12.sp)
+                    Text("Berkas")
                 }
             }
 
-            if (adjustPositionMode || working.imagePath.isNotBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Single Zoom Slider (only when a photo is active)
+            if (hasPhoto) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Perbesar & Posisi", style = MaterialTheme.typography.labelMedium, color = uColors.inkSecondary)
-                        TextButton(onClick = {
-                            working = working.copy(scale = 1f, offsetX = 0f, offsetY = 0f)
-                        }) {
-                            Text("Reset Posisi")
+                        Text(
+                            text = "Perbesar  •  ${(working.scale * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = uColors.inkSecondary
+                        )
+                        TextButton(
+                            onClick = { working = working.copy(scale = 1f, offsetX = 0f, offsetY = 0f) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Reset")
                         }
                     }
                     Slider(
@@ -501,34 +459,43 @@ fun LunariCoverStudioSheet(
                 }
             }
 
-            // Curated Cover Templates
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("TEMPLAT SAMPUL", style = MaterialTheme.typography.labelSmall, color = uColors.inkMuted)
+            // Unified Swatch Strip: Templates + Solid Colors in one clean horizontal row
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Warna & Templat",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = uColors.inkMuted
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     LunariDocumentCodec.coverTemplates.forEach { tpl ->
-                        val selected = working.templateId == tpl.id && working.imagePath.isBlank()
+                        val selected = working.templateId == tpl.id && !hasPhoto
                         val startC = RichTextCodec.parseHexColor(tpl.startHex) ?: uColors.sandSurface
                         val endC = RichTextCodec.parseHexColor(tpl.endHex) ?: uColors.cardSurface
                         Surface(
                             modifier = Modifier
-                                .width(84.dp)
-                                .height(68.dp)
+                                .minimumInteractiveComponentSize()
+                                .width(68.dp)
+                                .height(50.dp)
                                 .clickable {
                                     working = working.copy(
                                         templateId = tpl.id,
                                         backgroundHex = tpl.startHex,
                                         gradientEndHex = tpl.endHex,
-                                        imagePath = if (tpl.id == "none") "" else ""
+                                        imagePath = ""
                                     )
                                 }
                                 .testTag("cover_template_${tpl.id}"),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(if (selected) 2.2.dp else 1.dp, if (selected) uColors.primary else uColors.hairlineBorder)
+                            border = BorderStroke(
+                                if (selected) 2.2.dp else 1.dp,
+                                if (selected) uColors.primary else uColors.hairlineBorder
+                            )
                         ) {
                             Box(
                                 modifier = Modifier
@@ -537,29 +504,18 @@ fun LunariCoverStudioSheet(
                             ) {
                                 Text(
                                     text = tpl.label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = if (tpl.id == "midnight_study") Color.White else Color(0xFF1F2733),
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .padding(6.dp),
+                                        .padding(horizontal = 5.dp, vertical = 4.dp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
-                }
-            }
 
-            // Solid Color Swatches
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("WARNA SOLID", style = MaterialTheme.typography.labelSmall, color = uColors.inkMuted)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     listOf(
                         "#92B6E4" to "#B9D3F3",
                         "#A9D3BF" to "#CFE8DC",
@@ -572,7 +528,8 @@ fun LunariCoverStudioSheet(
                         val selected = working.backgroundHex.equals(c1, ignoreCase = true) && working.templateId == "solid"
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(color)
                                 .border(
@@ -593,12 +550,17 @@ fun LunariCoverStudioSheet(
                 }
             }
 
+            // Simple Toggle + Remove Action
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Tampilkan judul di atas sampul", style = MaterialTheme.typography.bodyMedium, color = uColors.inkPrimary)
+                Text(
+                    text = "Judul di atas sampul",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = uColors.inkPrimary
+                )
                 Switch(
                     checked = working.showTitleOnCover,
                     onCheckedChange = { working = working.copy(showTitleOnCover = it) }
@@ -610,7 +572,9 @@ fun LunariCoverStudioSheet(
                     onClick = {
                         working = CoverStyleConfig(mode = working.mode, templateId = "none", imagePath = "")
                     },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text("Hapus Sampul", color = uColors.error)
                 }

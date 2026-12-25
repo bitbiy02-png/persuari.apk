@@ -1,11 +1,12 @@
 package com.example.ui.screens
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -16,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,9 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,17 +63,20 @@ import com.example.data.content.BookChapter
 import com.example.data.content.ExploreCatalog
 import com.example.data.content.ExploreTopic
 import com.example.data.local.CuratedItemEntity
+import com.example.ui.collections.OceanBlueBackground
+import com.example.ui.collections.OceanBlueColors
+import com.example.ui.collections.OceanPalette
+import com.example.ui.collections.rememberOceanPalette
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.LocalFileImage
 import com.example.ui.components.formatShortDate
 import com.example.ui.theme.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class ReadableBookModel(
     val bookKey: String,
@@ -88,7 +93,12 @@ data class ReadableBookModel(
     val authorBio: String,
     val imagePath: String,
     val chapters: List<BookChapter>,
-    val userBookEntity: CuratedItemEntity? = null
+    val userBookEntity: CuratedItemEntity? = null,
+    val fullPassageTitle: String = "",
+    val fullPassageStanzas: List<String> = emptyList(),
+    val meaningTakeaways: List<String> = emptyList(),
+    val reflectionPrompts: List<String> = emptyList(),
+    val literarySymbols: List<Pair<String, String>> = emptyList()
 )
 
 fun resolveReadableBook(
@@ -191,7 +201,12 @@ fun resolveReadableBook(
         keyFact = topic.keyFact,
         authorBio = topic.authorBio.ifBlank { topic.subtitle },
         imagePath = "",
-        chapters = resolvedChapters
+        chapters = resolvedChapters,
+        fullPassageTitle = topic.fullPassageTitle,
+        fullPassageStanzas = topic.fullPassageStanzas,
+        meaningTakeaways = topic.meaningTakeaways,
+        reflectionPrompts = topic.reflectionPrompts,
+        literarySymbols = topic.literarySymbols
     )
 }
 
@@ -204,24 +219,32 @@ fun BookDetailScreen(
     onToggleUserBookFavorite: (CuratedItemEntity) -> Unit,
     onUpdateUserBook: (Long, String, String, String, String, android.net.Uri?, Boolean) -> Unit,
     onDeleteUserBook: (CuratedItemEntity) -> Unit,
+    onSaveQuoteAsNote: (title: String, body: String, category: String) -> Unit = { _, _, _ -> },
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
+    val palette = rememberOceanPalette()
     val book = remember(bookKey, curatedItems) {
         resolveReadableBook(bookKey, curatedItems)
     }
     if (book == null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFFFDFCFB)),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Buku tidak ditemukan", style = MaterialTheme.typography.headlineMedium, color = InkCharcoal)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = onBack) { Text("Kembali") }
+        OceanBlueBackground {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Buku tidak ditemukan", style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onBack,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.activePillBg,
+                            contentColor = palette.activePillText
+                        )
+                    ) { Text("Kembali") }
+                }
             }
         }
         return
@@ -264,9 +287,14 @@ fun BookDetailScreen(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Sinopsis", "Detail", "Penulis", "Catatan")
+    val tabs = listOf("Karya & Makna", "Bab", "Penulis", "Catatan")
     var showEditUserDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var activeReflectionPrompt by remember { mutableStateOf<String?>(null) }
+    var reflectionAnswerDraft by remember { mutableStateOf("") }
+    var localActionFeedback by remember { mutableStateOf<String?>(null) }
+    @Suppress("DEPRECATION")
+    val detailClipboard = LocalClipboardManager.current
 
     val savedVersionInShelf = remember(curatedItems, book) {
         if (book.isUserBook) {
@@ -304,13 +332,79 @@ fun BookDetailScreen(
         )
     }
 
+    if (activeReflectionPrompt != null) {
+        AlertDialog(
+            onDismissRequest = { activeReflectionPrompt = null },
+            containerColor = palette.surfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = {
+                Text(
+                    "Ambil Makna & Catat Refleksi",
+                    fontFamily = PlayfairDisplayFamily,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = activeReflectionPrompt.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                        color = palette.accent
+                    )
+                    OutlinedTextField(
+                        value = reflectionAnswerDraft,
+                        onValueChange = { reflectionAnswerDraft = it },
+                        label = { Text("Tulis pemikiran atau makna yang kamu ambil") },
+                        placeholder = { Text("Catat pelajaran pribadi dari bacaan ini...") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("literary_reflection_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val answer = reflectionAnswerDraft.trim()
+                        if (answer.isNotBlank()) {
+                            onSaveQuoteAsNote(
+                                "Makna Bacaan: ${book.title}",
+                                "Karya: ${book.title} — ${book.author}\n\nPertanyaan Refleksi:\n${activeReflectionPrompt.orEmpty()}\n\nMakna yang Kuambil:\n$answer",
+                                book.genre
+                            )
+                            localActionFeedback = "Refleksi tersimpan ke Catatan Pribadi."
+                        }
+                        reflectionAnswerDraft = ""
+                        activeReflectionPrompt = null
+                    },
+                    enabled = reflectionAnswerDraft.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.activePillBg,
+                        contentColor = palette.activePillText
+                    ),
+                    modifier = Modifier.testTag("literary_reflection_save")
+                ) {
+                    Text("Simpan ke Catatan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeReflectionPrompt = null }) {
+                    Text("Batal", color = palette.textMuted)
+                }
+            }
+        )
+    }
+
+    OceanBlueBackground {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFFDFCFB))
             .testTag("book_detail_screen")
     ) {
-        // Video-exact Minimalist Top Header: <   Book Detail   [Bookmark]
+        // Minimalist Ocean Blue Header: <   Detail Buku   [Bookmark]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -322,13 +416,13 @@ fun BookDetailScreen(
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .testTag("book_detail_back")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Kembali",
-                    tint = Color(0xFF191B1E)
+                    tint = palette.textPrimary
                 )
             }
             Text(
@@ -337,26 +431,42 @@ fun BookDetailScreen(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.5.sp
                 ),
-                color = Color(0xFF191B1E)
+                color = palette.textPrimary
             )
-            IconButton(
-                onClick = {
-                    if (book.userBookEntity != null) {
-                        onToggleUserBookFavorite(book.userBookEntity)
-                    } else if (savedVersionInShelf != null) {
-                        onToggleUserBookFavorite(savedVersionInShelf)
-                    } else {
-                        onSaveCatalogBookToShelf(book)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (book.isUserBook && book.userBookEntity != null) {
+                    IconButton(
+                        onClick = { showEditUserDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("book_detail_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Sunting buku",
+                            tint = palette.textPrimary
+                        )
                     }
-                },
-                modifier = Modifier.size(44.dp)
-            ) {
-                val isSavedOrFav = savedVersionInShelf != null && (!book.isUserBook || savedVersionInShelf.isFavorite)
-                Icon(
-                    imageVector = if (isSavedOrFav) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = if (book.isUserBook) "Tandai favorit" else "Simpan ke rak saya",
-                    tint = if (isSavedOrFav) Terracotta else Color(0xFF191B1E)
-                )
+                }
+                IconButton(
+                    onClick = {
+                        if (book.userBookEntity != null) {
+                            onToggleUserBookFavorite(book.userBookEntity)
+                        } else if (savedVersionInShelf != null) {
+                            onToggleUserBookFavorite(savedVersionInShelf)
+                        } else {
+                            onSaveCatalogBookToShelf(book)
+                        }
+                    },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    val isSavedOrFav = savedVersionInShelf != null && (!book.isUserBook || savedVersionInShelf.isFavorite)
+                    Icon(
+                        imageVector = if (isSavedOrFav) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (book.isUserBook) "Tandai favorit" else "Simpan ke rak saya",
+                        tint = if (isSavedOrFav) palette.starColor else palette.textPrimary
+                    )
+                }
             }
         }
 
@@ -416,47 +526,49 @@ fun BookDetailScreen(
                     style = MaterialTheme.typography.headlineLarge.copy(
                         fontFamily = PlayfairDisplayFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 22.sp,
-                        lineHeight = 28.sp
+                        fontSize = 23.sp,
+                        lineHeight = 29.sp
                     ),
-                    color = Color(0xFF141414),
+                    color = palette.textPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Penulis: ${book.author}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF7B7973),
+                    color = palette.textMuted,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // 4-Column Metadata Row matching Panel 2 in Video
+                // 4-Column Metadata Strip harmonized with Ocean Blue
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFF6F4F0))
-                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.glassSurface.copy(alpha = 0.72f))
+                        .border(0.7.dp, palette.border, RoundedCornerShape(14.dp))
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BookMetaCell(label = "Terbit", value = book.yearLabel, modifier = Modifier.weight(1f))
-                    VerticalDivider(modifier = Modifier.height(28.dp), thickness = 0.8.dp, color = HairlineBorder)
-                    BookMetaCell(label = "Bagian", value = "${book.chapters.size} Bab", modifier = Modifier.weight(1f))
-                    VerticalDivider(modifier = Modifier.height(28.dp), thickness = 0.8.dp, color = HairlineBorder)
-                    BookMetaCell(label = "Genre", value = book.genre, modifier = Modifier.weight(1f))
-                    VerticalDivider(modifier = Modifier.height(28.dp), thickness = 0.8.dp, color = HairlineBorder)
+                    BookMetaCell(label = "Terbit", value = book.yearLabel.ifBlank { "—" }, palette = palette, modifier = Modifier.weight(1f))
+                    VerticalDivider(modifier = Modifier.height(28.dp), thickness = 0.8.dp, color = palette.border)
+                    BookMetaCell(label = "Bagian", value = if (book.isPdf) "PDF" else "${book.chapters.size} Bab", palette = palette, modifier = Modifier.weight(1f))
+                    VerticalDivider(modifier = Modifier.height(28.dp), thickness = 0.8.dp, color = palette.border)
+                    BookMetaCell(label = "Genre", value = book.genre, palette = palette, modifier = Modifier.weight(1f))
+                    VerticalDivider(modifier = Modifier.height(28.dp), thickness = 0.8.dp, color = palette.border)
                     BookMetaCell(
                         label = "Status",
                         value = if (savedVersionInShelf?.isFavorite == true) "★ Favorit" else book.statusLabel,
+                        palette = palette,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Tab Strip with crisp black underline indicator
+                // Tab Strip with Ocean Blue underline indicator
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -476,51 +588,275 @@ fun BookDetailScreen(
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.5.sp
                                 ),
-                                color = if (active) Color(0xFF141414) else Color(0xFF8C8A84)
+                                color = if (active) palette.textPrimary else palette.textMuted
                             )
                             Spacer(Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.7f)
                                     .height(2.dp)
-                                    .background(if (active) Color(0xFF141414) else Color.Transparent)
+                                    .background(if (active) palette.accent else Color.Transparent)
                             )
                         }
                     }
                 }
-                HorizontalDivider(thickness = 0.6.dp, color = HairlineBorder)
-                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.6.dp, color = palette.border)
+                Spacer(Modifier.height(10.dp))
 
                 when (selectedTab) {
                     0 -> {
-                        // Sinopsis
+                        // Karya & Makna: Sinopsis, Petikan Karya Utuh, Makna & Hikmah Hidup, Simbol, dan Refleksi Pribadi
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
+                            if (localActionFeedback != null) {
+                                LaunchedEffect(localActionFeedback) {
+                                    kotlinx.coroutines.delay(2400)
+                                    localActionFeedback = null
+                                }
+                                Surface(
+                                    color = palette.activePillBg.copy(alpha = 0.22f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(0.8.dp, palette.accent.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = localActionFeedback.orEmpty(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+
                             Text(
                                 text = book.synopsis,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = LoraFamily,
-                                    lineHeight = 26.sp,
+                                    lineHeight = 27.sp,
                                     fontSize = 15.5.sp
                                 ),
-                                color = Color(0xFF2B2D30)
+                                color = palette.textPrimary.copy(alpha = 0.92f)
                             )
-                            Surface(
-                                color = PaperCreamBg,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, HairlineBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("INTI BACAAN", style = MaterialTheme.typography.labelSmall, color = Terracotta)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = book.keyFact,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                                        color = InkCharcoal
+
+                            if (book.keyFact.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .heightIn(min = 38.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(palette.accent.copy(alpha = 0.85f))
                                     )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "INTI BACAAN",
+                                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                            color = palette.accent
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = book.keyFact,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic, lineHeight = 22.sp),
+                                            color = palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (book.fullPassageStanzas.isNotEmpty()) {
+                                Surface(
+                                    color = palette.glassSurface.copy(alpha = 0.78f),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(0.9.dp, palette.accent.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("literary_full_passage_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "KARYA & PETIKAN UTUH",
+                                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
+                                                    color = palette.accent
+                                                )
+                                                if (book.fullPassageTitle.isNotBlank()) {
+                                                    Text(
+                                                        text = book.fullPassageTitle,
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = PlayfairDisplayFamily, fontWeight = FontWeight.SemiBold),
+                                                        color = palette.textPrimary
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val textToCopy = buildString {
+                                                        if (book.fullPassageTitle.isNotBlank()) appendLine(book.fullPassageTitle)
+                                                        appendLine(book.fullPassageStanzas.joinToString("\n\n"))
+                                                        append("— ${book.author}")
+                                                    }
+                                                    detailClipboard.setText(AnnotatedString(textToCopy))
+                                                    localActionFeedback = "Petikan karya disalin."
+                                                }
+                                            ) {
+                                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Salin karya", tint = palette.accent)
+                                            }
+                                        }
+                                        HorizontalDivider(thickness = 0.6.dp, color = palette.border)
+                                        book.fullPassageStanzas.forEach { stanza ->
+                                            Text(
+                                                text = stanza,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    fontFamily = LoraFamily,
+                                                    fontStyle = FontStyle.Italic,
+                                                    lineHeight = 26.sp,
+                                                    fontSize = 15.sp
+                                                ),
+                                                color = palette.textPrimary.copy(alpha = 0.94f)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    onSaveQuoteAsNote(
+                                                        "Karya: ${book.title}",
+                                                        "${book.fullPassageTitle.ifBlank { book.title }}\n\n${book.fullPassageStanzas.joinToString("\n\n")}\n\n— ${book.author}",
+                                                        book.genre
+                                                    )
+                                                    localActionFeedback = "Karya & petikan disimpan ke Catatan Pribadi."
+                                                }
+                                            ) {
+                                                Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.accent)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Simpan Kutipan ke Catatan", color = palette.accent)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (book.meaningTakeaways.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "MAKNA & HIKMAH HIDUP",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
+                                        color = palette.accent
+                                    )
+                                    book.meaningTakeaways.forEachIndexed { idx, takeaway ->
+                                        Surface(
+                                            color = palette.glassSurface.copy(alpha = 0.64f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(0.7.dp, palette.border),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("literary_meaning_card_$idx")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(26.dp)
+                                                        .clip(CircleShape)
+                                                        .background(palette.accent.copy(alpha = 0.18f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "${idx + 1}",
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = palette.accent
+                                                    )
+                                                }
+                                                Text(
+                                                    text = takeaway,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                                    color = palette.textPrimary.copy(alpha = 0.92f),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (book.literarySymbols.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "SIMBOL & GAYA BAHASA",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
+                                        color = palette.accent
+                                    )
+                                    book.literarySymbols.forEach { (symbol, symbolMeaning) ->
+                                        Surface(
+                                            color = palette.surface.copy(alpha = 0.6f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(0.7.dp, palette.border),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(symbol, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = palette.textPrimary)
+                                                Text(symbolMeaning, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp), color = palette.textSecondary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (book.reflectionPrompts.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "AMBIL MAKNA — TULIS REFLEKSIMU",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
+                                        color = palette.starColor
+                                    )
+                                    book.reflectionPrompts.forEachIndexed { idx, prompt ->
+                                        Surface(
+                                            color = palette.glassSurface.copy(alpha = 0.72f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(0.8.dp, palette.starColor.copy(alpha = 0.35f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    reflectionAnswerDraft = ""
+                                                    activeReflectionPrompt = prompt
+                                                }
+                                                .testTag("literary_reflection_prompt_$idx")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.EditNote,
+                                                    contentDescription = "Tulis refleksi",
+                                                    tint = palette.starColor
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(prompt, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text("Ketuk untuk menulis makna & simpan ke Catatan", style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -534,9 +870,9 @@ fun BookDetailScreen(
                         ) {
                             book.chapters.forEachIndexed { cIdx, chap ->
                                 Surface(
-                                    color = PaperCreamBg,
+                                    color = palette.glassSurface.copy(alpha = 0.62f),
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, HairlineBorder),
+                                    border = BorderStroke(0.7.dp, palette.border),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { onStartReading(book.bookKey, cIdx) }
@@ -549,19 +885,19 @@ fun BookDetailScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "BAB ${chap.number}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Terracotta
+                                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                                color = palette.accent
                                             )
                                             Text(
                                                 text = chap.title,
                                                 style = MaterialTheme.typography.titleMedium,
-                                                color = InkCharcoal
+                                                color = palette.textPrimary
                                             )
                                             if (chap.subtitle.isNotBlank()) {
-                                                Text(chap.subtitle, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                                                Text(chap.subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
                                             }
                                         }
-                                        Icon(Icons.Outlined.ChevronRight, contentDescription = "Baca bab", tint = InkMuted)
+                                        Icon(Icons.Outlined.ChevronRight, contentDescription = "Baca bab", tint = palette.textMuted)
                                     }
                                 }
                             }
@@ -577,12 +913,12 @@ fun BookDetailScreen(
                             Text(
                                 text = book.author,
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = InkCharcoal
+                                color = palette.textPrimary
                             )
                             Text(
                                 text = book.authorBio,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LoraFamily, lineHeight = 25.sp),
-                                color = InkSecondary
+                                color = palette.textSecondary
                             )
                         }
                     }
@@ -605,70 +941,56 @@ fun BookDetailScreen(
                                 Text(
                                     text = "Belum ada sorotan kutipan. Buka pembaca buku dan ketuk paragraf mana saja untuk menandai dengan stabilo warna.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = InkMuted
+                                    color = palette.textMuted
                                 )
                             } else {
                                 savedHighlights.forEach { (chapNo, text, colorIdx) ->
                                     val c = readerHighlightColors.getOrElse(colorIdx) { readerHighlightColors.first() }
                                     Surface(
-                                        color = c.copy(alpha = 0.16f),
+                                        color = c.copy(alpha = 0.20f),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
-                                            Text("SOROTAN BAB $chapNo", style = MaterialTheme.typography.labelSmall, color = InkCharcoal)
+                                            Text("SOROTAN BAB $chapNo", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
                                             Spacer(Modifier.height(4.dp))
-                                            Text(text, style = MaterialTheme.typography.bodyMedium, color = InkCharcoal, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                            Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
                             }
                             if (book.isUserBook && book.userBookEntity != null) {
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedButton(
-                                        onClick = { showEditUserDialog = true },
-                                        shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, HairlineBorder),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = InkCharcoal)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Sunting Buku", color = InkCharcoal)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { showDeleteConfirm = true },
-                                        shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, InkError.copy(alpha = 0.5f)),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = InkError)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Hapus", color = InkError)
-                                    }
+                                OutlinedButton(
+                                    onClick = { showDeleteConfirm = true },
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(0.8.dp, Color(0xFFFFB4AB).copy(alpha = 0.55f)),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFFFB4AB))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Hapus Buku", color = Color(0xFFFFB4AB))
                                 }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
 
-        // Bottom Black CTA "Mulai Membaca" matching Video Panel 2
+        // Bottom Ocean Blue CTA "Mulai Membaca"
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .background(Color(0xFFFDFCFB))
                 .padding(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Button(
                 onClick = { onStartReading(book.bookKey, 0) },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF141414),
-                    contentColor = Color.White
+                    containerColor = palette.activePillBg,
+                    contentColor = palette.activePillText
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -676,7 +998,7 @@ fun BookDetailScreen(
                     .testTag("book_start_reading_button")
             ) {
                 Text(
-                    text = "Mulai Membaca",
+                    text = if (book.isPdf) "Buka Pembaca PDF" else "Mulai Membaca",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp
@@ -685,12 +1007,14 @@ fun BookDetailScreen(
             }
         }
     }
+    }
 }
 
 @Composable
 private fun BookMetaCell(
     label: String,
     value: String,
+    palette: OceanPalette,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -700,14 +1024,14 @@ private fun BookMetaCell(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-            color = Color(0xFF8C8A84),
+            color = palette.textMuted,
             maxLines = 1
         )
         Spacer(Modifier.height(3.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
-            color = Color(0xFF191B1E),
+            color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -755,7 +1079,7 @@ fun BookReaderScreen(
     val highlightPrefs = remember { context.getSharedPreferences("book_highlights", Context.MODE_PRIVATE) }
 
     var fontSizeSp by remember { mutableIntStateOf(readerPrefs.getFloat("font_size", 17f).toInt().coerceIn(14, 24)) }
-    var activeThemeId by remember { mutableStateOf(readerPrefs.getString("theme_id", "original") ?: "original") }
+    var activeThemeId by remember { mutableStateOf(readerPrefs.getString("theme_id", "ocean_night") ?: "ocean_night") }
     val activeTheme = remember(activeThemeId) {
         readerThemes.firstOrNull { it.id == activeThemeId } ?: readerThemes.first()
     }
@@ -1285,7 +1609,7 @@ fun BookReaderScreen(
                                     Text(
                                         text = "B",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isBold) Terracotta else InkCharcoal
+                                        color = if (isBold) activeTheme.accent else activeTheme.ink
                                     )
                                 }
                                 IconButton(
@@ -1296,7 +1620,7 @@ fun BookReaderScreen(
                                     },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Salin", tint = InkCharcoal, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Salin", tint = activeTheme.ink, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = {
@@ -1310,7 +1634,7 @@ fun BookReaderScreen(
                                     },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Outlined.EditNote, contentDescription = "Simpan ke Catatan", tint = Terracotta, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.EditNote, contentDescription = "Simpan ke Catatan", tint = activeTheme.accent, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -1330,6 +1654,56 @@ fun BookReaderScreen(
                     Spacer(Modifier.height(10.dp))
                 } else {
                     Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            // Chapter concluding passage & meaning card on last chapter
+            if (currentChapterIdx == book.chapters.lastIndex && (book.fullPassageStanzas.isNotEmpty() || book.meaningTakeaways.isNotEmpty())) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    color = activeTheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.8.dp, activeTheme.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "SARI MAKNA BACAAN",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold),
+                            color = activeTheme.accent
+                        )
+                        if (book.fullPassageStanzas.isNotEmpty()) {
+                            Text(
+                                text = book.fullPassageStanzas.first(),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LoraFamily, fontStyle = FontStyle.Italic),
+                                color = activeTheme.ink
+                            )
+                        }
+                        book.meaningTakeaways.forEachIndexed { idx, takeaway ->
+                            Text(
+                                text = "${idx + 1}. $takeaway",
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                color = activeTheme.muted
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(
+                                onClick = {
+                                    onSaveQuoteAsNote(
+                                        "Intisari: ${book.title}",
+                                        "Karya: ${book.title} — ${book.author}\n\n${book.meaningTakeaways.joinToString("\n• ", prefix = "• ")}",
+                                        book.genre
+                                    )
+                                    snackMessage = "Intisari disimpan ke Catatan Pribadi."
+                                }
+                            ) {
+                                Text("Simpan Intisari ke Catatan", color = activeTheme.accent)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1479,156 +1853,6 @@ private fun EditorialChapterVignette(
                     end = Offset(w * 0.92f, y),
                     strokeWidth = 1f
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun PdfReaderScreen(
-    bookKey: String,
-    curatedItems: List<CuratedItemEntity>,
-    titleOverride: String = "",
-    onBack: () -> Unit
-) {
-    BackHandler(onBack = onBack)
-    val book = remember(bookKey, curatedItems) { resolveReadableBook(bookKey, curatedItems) }
-    val pdfPath = book?.pdfPath ?: book?.userBookEntity?.externalUrl.orEmpty()
-
-    var pageBitmaps by remember(pdfPath) { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(pdfPath) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val file = File(pdfPath)
-                if (!file.exists()) {
-                    throw IllegalStateException("Berkas PDF tidak ditemukan: $pdfPath")
-                }
-                val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = PdfRenderer(pfd)
-                val count = renderer.pageCount
-                val bitmaps = ArrayList<Bitmap>(count)
-                for (i in 0 until count) {
-                    val page = renderer.openPage(i)
-                    val width = (page.width * 1.5f).toInt().coerceAtLeast(800)
-                    val height = (page.height * 1.5f).toInt().coerceAtLeast(1200)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmaps.add(bitmap)
-                    page.close()
-                }
-                renderer.close()
-                pfd.close()
-                bitmaps
-            }.onSuccess {
-                pageBitmaps = it
-                isLoading = false
-            }.onFailure { err ->
-                loadError = err.localizedMessage ?: "Gagal merender dokumen PDF."
-                isLoading = false
-            }
-        }
-    }
-
-    val activeTheme = readerThemes.first()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(activeTheme.bg)
-            .testTag("pdf_reader_screen")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = activeTheme.ink)
-            }
-            Text(
-                text = titleOverride.ifBlank { book?.title ?: "Pembaca PDF" },
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = activeTheme.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-            )
-            Text(
-                text = if (pageBitmaps.isNotEmpty()) "${pageBitmaps.size} Hal" else "PDF",
-                style = MaterialTheme.typography.labelMedium,
-                color = activeTheme.muted
-            )
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = HairlineBorder)
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            when {
-                isLoading -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Terracotta)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Memuat halaman PDF ala Kindle...", color = activeTheme.muted)
-                    }
-                }
-                loadError != null -> {
-                    Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Gagal Membaca PDF", style = MaterialTheme.typography.headlineSmall, color = InkError)
-                        Spacer(Modifier.height(8.dp))
-                        Text(loadError.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = activeTheme.ink, textAlign = TextAlign.Center)
-                    }
-                }
-                else -> {
-                    val listState = rememberLazyListState()
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(pageBitmaps) { index, bitmap ->
-                            Card(
-                                shape = RoundedCornerShape(8.dp),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .wrapContentHeight()
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    androidx.compose.foundation.Image(
-                                        bitmap = bitmap.asImageBitmap(),
-                                        contentDescription = "Halaman ${index + 1}",
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .wrapContentHeight()
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = "Halaman ${index + 1} dari ${pageBitmaps.size}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.Gray,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

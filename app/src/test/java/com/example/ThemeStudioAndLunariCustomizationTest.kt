@@ -40,15 +40,39 @@ class ThemeStudioAndLunariCustomizationTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `built-in theme gallery contains 6 themes with Aqua Dream default`() {
-        assertEquals(6, DefaultThemes.builtIns.size)
+    fun `built-in theme gallery contains 10 themes with Aqua Dream default`() {
+        assertEquals(10, DefaultThemes.builtIns.size)
         assertEquals(DefaultThemes.AQUA_DREAM_ID, ThemeStudioState().activeThemeId)
         assertEquals(DefaultThemes.AQUA_DREAM_ID, DefaultThemes.AquaDream.id)
+        assertNotNull(DefaultThemes.byId(DefaultThemes.CLOUD_BLUE_ID))
+        assertNotNull(DefaultThemes.byId(DefaultThemes.BLUSH_PINK_ID))
+        assertNotNull(DefaultThemes.byId(DefaultThemes.CLOUD_PINK_BLUE_ID))
+        assertNotNull(DefaultThemes.byId(DefaultThemes.CLOUD_YELLOW_BLUE_ID))
         assertNotNull(DefaultThemes.byId(DefaultThemes.MIDNIGHT_GALAXY_ID))
         assertNotNull(DefaultThemes.byId(DefaultThemes.VINTAGE_JOURNAL_ID))
         assertNotNull(DefaultThemes.byId(DefaultThemes.LAVENDER_DREAM_ID))
         assertNotNull(DefaultThemes.byId(DefaultThemes.OCEAN_GLASS_ID))
         assertNotNull(DefaultThemes.byId(DefaultThemes.FOREST_MEMORIES_ID))
+    }
+
+    @Test
+    fun `Cloud Blue Blush Pink Cloud Pink Blue and Yellow Cloud Blue themes have light editorial palettes distinct from default`() {
+        assertFalse(DefaultThemes.CloudBlue.isDark)
+        assertFalse(DefaultThemes.BlushPink.isDark)
+        assertFalse(DefaultThemes.CloudPinkBlue.isDark)
+        assertFalse(DefaultThemes.YellowCloudBlue.isDark)
+        assertTrue(DefaultThemes.AquaDream.isDark)
+
+        val cloudTokens = buildUniverseColorTokensFromTheme(DefaultThemes.CloudBlue)
+        val pinkTokens = buildUniverseColorTokensFromTheme(DefaultThemes.BlushPink)
+        val cloudPinkBlueTokens = buildUniverseColorTokensFromTheme(DefaultThemes.CloudPinkBlue)
+        val yellowCloudBlueTokens = buildUniverseColorTokensFromTheme(DefaultThemes.YellowCloudBlue)
+        assertEquals(DefaultThemes.CloudBlue.backgroundColor, cloudTokens.bg)
+        assertEquals(DefaultThemes.BlushPink.backgroundColor, pinkTokens.bg)
+        assertEquals(DefaultThemes.CloudPinkBlue.backgroundColor, cloudPinkBlueTokens.bg)
+        assertEquals(DefaultThemes.YellowCloudBlue.backgroundColor, yellowCloudBlueTokens.bg)
+        assertEquals(ThemeIllustrationId.CLOUD_PINK_BLUE, DefaultThemes.CloudPinkBlue.presetIllustration)
+        assertEquals(ThemeIllustrationId.CLOUD_YELLOW_BLUE, DefaultThemes.YellowCloudBlue.presetIllustration)
     }
 
     @Test
@@ -222,7 +246,8 @@ class ThemeStudioAndLunariCustomizationTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Sorotan Semesta").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lunari_living_aquarium").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Lunari's Aquarium").assertIsDisplayed()
         composeTestRule.onNodeWithText("Tema").assertIsDisplayed()
         composeTestRule.onNodeWithText("Lunari").assertIsDisplayed()
 

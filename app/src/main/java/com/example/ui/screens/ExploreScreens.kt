@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -12,11 +11,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,18 +24,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.ArrowOutward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -60,9 +59,201 @@ import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 private enum class ExploreUniverseFilter(val label: String) {
-    ALL("Semua"),
     COSMOS("Kosmos"),
-    LITERARY("Sastra")
+    LITERARY("Sastra"),
+    ALL("Semua")
+}
+
+private data class ExplorePalette(
+    val heroTitleColor: Color,
+    val heroSubtitleColor: Color,
+    val headerCircleBorder: Color,
+    val headerCircleFill: Color,
+    val headerIconTint: Color,
+    val activeChipBg: Color,
+    val activeChipInk: Color,
+    val inactiveChipBg: Color,
+    val inactiveChipInk: Color,
+    val inactiveChipBorder: Color,
+    val cardBg: Color,
+    val cardBorder: Color,
+    val cardActiveBorder: Color,
+    val cardTitleInk: Color,
+    val cardBodyInk: Color,
+    val cardMutedInk: Color,
+    val badgeBg: Color,
+    val badgeInk: Color,
+    val accentBarColor: Color,
+    val searchBarBg: Color,
+    val searchBarBorder: Color,
+    val searchPlaceholderInk: Color,
+    val searchTextInk: Color,
+    val searchActionBg: Color,
+    val searchActionInk: Color,
+    val ctaBg: Color,
+    val ctaInk: Color
+)
+
+@Composable
+private fun rememberExplorePalette(): ExplorePalette {
+    val activeTheme = LocalUniverseActiveTheme.current
+    val uColors = LocalUniverseColors.current
+    return remember(activeTheme.id, uColors) {
+        when (activeTheme.id) {
+            DefaultThemes.CLOUD_BLUE_ID -> ExplorePalette(
+                heroTitleColor = Color.White,
+                heroSubtitleColor = Color.White.copy(alpha = 0.86f),
+                headerCircleBorder = Color(0xFF4A6FA0).copy(alpha = 0.34f),
+                headerCircleFill = Color.White.copy(alpha = 0.24f),
+                headerIconTint = Color(0xFF284874),
+                activeChipBg = Color.White,
+                activeChipInk = Color(0xFF264978),
+                inactiveChipBg = Color.White.copy(alpha = 0.34f),
+                inactiveChipInk = Color(0xFF335584),
+                inactiveChipBorder = Color.White.copy(alpha = 0.44f),
+                cardBg = Color(0xFFF6F9FE),
+                cardBorder = Color(0xFFD5E4F7),
+                cardActiveBorder = Color(0xFF4B7BB6),
+                cardTitleInk = Color(0xFF213A5E),
+                cardBodyInk = Color(0xFF567297),
+                cardMutedInk = Color(0xFF7B95B8),
+                badgeBg = Color(0xFFD9E8FA),
+                badgeInk = Color(0xFF2D5488),
+                accentBarColor = Color(0xFF9EBBE0),
+                searchBarBg = Color(0xFFF8FBFF),
+                searchBarBorder = Color(0xFFD5E4F7),
+                searchPlaceholderInk = Color(0xFF7690B2),
+                searchTextInk = Color(0xFF213A5E),
+                searchActionBg = Color(0xFFF8FBFF),
+                searchActionInk = Color(0xFF2D5488),
+                ctaBg = Color(0xFF3A6EA5),
+                ctaInk = Color.White
+            )
+
+            DefaultThemes.BLUSH_PINK_ID -> ExplorePalette(
+                heroTitleColor = Color.White,
+                heroSubtitleColor = Color.White.copy(alpha = 0.88f),
+                headerCircleBorder = Color(0xFF7A3A58).copy(alpha = 0.28f),
+                headerCircleFill = Color.White.copy(alpha = 0.30f),
+                headerIconTint = Color(0xFF5C2840),
+                activeChipBg = Color.White,
+                activeChipInk = Color(0xFF7D2E50),
+                inactiveChipBg = Color.White.copy(alpha = 0.40f),
+                inactiveChipInk = Color(0xFF5C2840),
+                inactiveChipBorder = Color.White.copy(alpha = 0.52f),
+                cardBg = Color(0xFFF8F4EE),
+                cardBorder = Color(0xFFE7D4DD),
+                cardActiveBorder = Color(0xFFAD416E),
+                cardTitleInk = Color(0xFF3A2430),
+                cardBodyInk = Color(0xFF725162),
+                cardMutedInk = Color(0xFF9B798A),
+                badgeBg = Color(0xFFF3D6E2),
+                badgeInk = Color(0xFF8B3056),
+                accentBarColor = Color(0xFFDFA3BC),
+                searchBarBg = Color(0xFFFAF7F4),
+                searchBarBorder = Color(0xFFE7D4DD),
+                searchPlaceholderInk = Color(0xFF967586),
+                searchTextInk = Color(0xFF3A2430),
+                searchActionBg = Color(0xFFFAF7F4),
+                searchActionInk = Color(0xFF8B3056),
+                ctaBg = Color(0xFFAD416E),
+                ctaInk = Color.White
+            )
+
+            DefaultThemes.CLOUD_PINK_BLUE_ID -> ExplorePalette(
+                heroTitleColor = Color(0xFF2B3556),
+                heroSubtitleColor = Color(0xFF50597B),
+                headerCircleBorder = Color(0xFF6B6E9C).copy(alpha = 0.30f),
+                headerCircleFill = Color.White.copy(alpha = 0.48f),
+                headerIconTint = Color(0xFF434873),
+                activeChipBg = Color.White,
+                activeChipInk = Color(0xFF555992),
+                inactiveChipBg = Color.White.copy(alpha = 0.48f),
+                inactiveChipInk = Color(0xFF454C75),
+                inactiveChipBorder = Color.White.copy(alpha = 0.65f),
+                cardBg = Color(0xFFFCFBFD),
+                cardBorder = Color(0xFFDFD5EC),
+                cardActiveBorder = Color(0xFF6D74B2),
+                cardTitleInk = Color(0xFF282E4A),
+                cardBodyInk = Color(0xFF5B6282),
+                cardMutedInk = Color(0xFF858BA8),
+                badgeBg = Color(0xFFF2E2F1),
+                badgeInk = Color(0xFF6A4E8E),
+                accentBarColor = Color(0xFFC5B4DE),
+                searchBarBg = Color(0xFFFEFCFF),
+                searchBarBorder = Color(0xFFDCD3EB),
+                searchPlaceholderInk = Color(0xFF8389A6),
+                searchTextInk = Color(0xFF282E4A),
+                searchActionBg = Color(0xFFFEFCFF),
+                searchActionInk = Color(0xFF5D6BA8),
+                ctaBg = Color(0xFF5D6BA8),
+                ctaInk = Color.White
+            )
+
+            DefaultThemes.CLOUD_YELLOW_BLUE_ID -> ExplorePalette(
+                heroTitleColor = Color(0xFF1F2A3A),
+                heroSubtitleColor = Color(0xFF4E5E73),
+                headerCircleBorder = Color(0xFF3A6EA5).copy(alpha = 0.24f),
+                headerCircleFill = Color.White.copy(alpha = 0.78f),
+                headerIconTint = Color(0xFF2E5480),
+                activeChipBg = Color(0xFF3A6EA5),
+                activeChipInk = Color.White,
+                inactiveChipBg = Color.White.copy(alpha = 0.86f),
+                inactiveChipInk = Color(0xFF2C425E),
+                inactiveChipBorder = Color(0xFFD8E4F0),
+                cardBg = Color.White,
+                cardBorder = Color(0xFFDCE6F2),
+                cardActiveBorder = Color(0xFF3A6EA5),
+                cardTitleInk = Color(0xFF1F2A3A),
+                cardBodyInk = Color(0xFF4D5E75),
+                cardMutedInk = Color(0xFF7D8FA6),
+                badgeBg = Color(0xFFFFF5D4),
+                badgeInk = Color(0xFF7D5C16),
+                accentBarColor = Color(0xFF72B0F2),
+                searchBarBg = Color.White,
+                searchBarBorder = Color(0xFFD9E4F0),
+                searchPlaceholderInk = Color(0xFF7C8EA5),
+                searchTextInk = Color(0xFF1F2A3A),
+                searchActionBg = Color.White,
+                searchActionInk = Color(0xFF3A6EA5),
+                ctaBg = Color(0xFF3A6EA5),
+                ctaInk = Color.White
+            )
+
+            else -> {
+                val isDark = uColors.isDark
+                ExplorePalette(
+                    heroTitleColor = if (isDark) Color.White else uColors.inkPrimary,
+                    heroSubtitleColor = if (isDark) Color.White.copy(alpha = 0.78f) else uColors.inkSecondary,
+                    headerCircleBorder = if (isDark) Color.White.copy(alpha = 0.26f) else uColors.hairlineBorder,
+                    headerCircleFill = if (isDark) Color.White.copy(alpha = 0.12f) else uColors.cardSurface,
+                    headerIconTint = if (isDark) Color.White else uColors.inkPrimary,
+                    activeChipBg = if (isDark) Color.White else uColors.primary,
+                    activeChipInk = if (isDark) Color(0xFF0A2A3B) else Color.White,
+                    inactiveChipBg = if (isDark) Color.White.copy(alpha = 0.12f) else uColors.cardSurface,
+                    inactiveChipInk = if (isDark) Color.White.copy(alpha = 0.88f) else uColors.inkSecondary,
+                    inactiveChipBorder = if (isDark) Color.White.copy(alpha = 0.22f) else uColors.hairlineBorder,
+                    cardBg = uColors.cardSurfaceSolid.copy(alpha = if (isDark) 0.90f else 0.98f),
+                    cardBorder = uColors.hairlineBorder,
+                    cardActiveBorder = uColors.primary,
+                    cardTitleInk = uColors.inkPrimary,
+                    cardBodyInk = uColors.inkSecondary,
+                    cardMutedInk = uColors.inkMuted,
+                    badgeBg = uColors.primarySoft,
+                    badgeInk = if (isDark) uColors.primaryDeep else uColors.primary,
+                    accentBarColor = uColors.primary.copy(alpha = 0.45f),
+                    searchBarBg = uColors.cardSurfaceSolid.copy(alpha = if (isDark) 0.94f else 0.99f),
+                    searchBarBorder = uColors.hairlineBorder,
+                    searchPlaceholderInk = uColors.inkMuted,
+                    searchTextInk = uColors.inkPrimary,
+                    searchActionBg = uColors.primary,
+                    searchActionInk = if (isDark) Color(0xFF062330) else Color.White,
+                    ctaBg = uColors.primary,
+                    ctaInk = if (isDark) Color(0xFF062330) else Color.White
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -71,13 +262,32 @@ fun ExploreScreen(
     onOpenTopic: (String) -> Unit,
     onOpenJournal: (Long) -> Unit,
     onOpenArticle: (Long) -> Unit,
-    onOpenBrowser: (String) -> Unit
+    onOpenBrowser: (String) -> Unit,
+    onOpenWebClips: () -> Unit = {},
+    onOpenTanyaLunari: (String?) -> Unit = {},
+    onSaveRefleksiJournal: (
+        id: Long,
+        title: String,
+        body: String,
+        dateMillis: Long,
+        onSaved: (Long) -> Unit
+    ) -> Unit = { _, _, _, _, _ -> }
 ) {
+    com.example.ui.screens.iman.RuangImanExploreHost(
+        state = state,
+        onOpenBrowser = onOpenBrowser,
+        onOpenTanyaLunari = onOpenTanyaLunari,
+        onSaveRefleksiJournal = onSaveRefleksiJournal,
+        modifier = Modifier.testTag("explore_screen")
+    )
+    return
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val palette = rememberExplorePalette()
 
     var universeFilter by remember { mutableStateOf(ExploreUniverseFilter.COSMOS) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedTopicId by remember { mutableStateOf<String?>(null) }
     var randomDiscoveryBanner by remember { mutableStateOf<RandomDiscovery?>(null) }
 
     val baseTopics = remember(universeFilter) {
@@ -103,290 +313,491 @@ fun ExploreScreen(
         }
     }
 
-    val isLiteraryTheme = universeFilter == ExploreUniverseFilter.LITERARY
-    val themeBackdropColor = if (isLiteraryTheme) Color(0xFF120D18) else Color(0xFF060B14)
-    val themeAccentColor = if (isLiteraryTheme) Color(0xFFF5C77E) else Color(0xFF7DD3FC)
+    val activeTopic = remember(displayedTopics, selectedTopicId) {
+        displayedTopics.firstOrNull { it.id == selectedTopicId } ?: displayedTopics.firstOrNull()
+    }
+
+    LaunchedEffect(displayedTopics) {
+        if (displayedTopics.isEmpty()) {
+            selectedTopicId = null
+        } else if (selectedTopicId == null || displayedTopics.none { it.id == selectedTopicId }) {
+            selectedTopicId = displayedTopics.first().id
+        }
+    }
+
+    val listState = rememberLazyListState()
+
+    val heroTitle = when (universeFilter) {
+        ExploreUniverseFilter.COSMOS -> "Jelajah\nsemesta."
+        ExploreUniverseFilter.LITERARY -> "Ruang\nsastra."
+        ExploreUniverseFilter.ALL -> "Katalog\npenjelajah."
+    }
+    val heroSubtitle = when (universeFilter) {
+        ExploreUniverseFilter.COSMOS -> "Planet, nebula, dan catatan langitmu."
+        ExploreUniverseFilter.LITERARY -> "Kisah, puisi, dan filsafat pilihan."
+        ExploreUniverseFilter.ALL -> "Semua topik kosmos & sastra tersimpan."
+    }
     val searchPlaceholder = when (universeFilter) {
-        ExploreUniverseFilter.COSMOS -> "Cari planet, nebula, atau galaksi..."
-        ExploreUniverseFilter.LITERARY -> "Cari sastra, puisi, atau filsafat..."
-        ExploreUniverseFilter.ALL -> "Cari planet, tata surya, atau sastra..."
+        ExploreUniverseFilter.COSMOS -> "Cari planet, nebula, atau web..."
+        ExploreUniverseFilter.LITERARY -> "Cari sastra, puisi, atau web..."
+        ExploreUniverseFilter.ALL -> "Cari topik atau jelajah web..."
     }
 
-    val pagerState = rememberPagerState(
-        initialPage = 0,
-        pageCount = { displayedTopics.size.coerceAtLeast(1) }
-    )
-    val thumbListState = rememberLazyListState()
-
-    LaunchedEffect(displayedTopics.size, universeFilter, searchQuery) {
-        if (displayedTopics.isNotEmpty() && pagerState.currentPage >= displayedTopics.size) {
-            pagerState.scrollToPage(0)
-        }
-    }
-
-    val activeIndex = pagerState.currentPage.coerceIn(0, (displayedTopics.size - 1).coerceAtLeast(0))
-    LaunchedEffect(activeIndex, displayedTopics.size) {
-        if (displayedTopics.isNotEmpty()) {
-            thumbListState.animateScrollToItem(activeIndex)
-        }
-    }
-
-    Box(
+    ThemeAtmosphereBackdrop(
         modifier = Modifier
             .fillMaxSize()
-            .background(themeBackdropColor)
             .testTag("explore_screen")
     ) {
-        if (displayedTopics.isEmpty()) {
-            // Empty search result -> instant Web Knowledge Browser launch
-            Box(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 1. Clean Editorial Header matching reference screenshot
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (isLiteraryTheme) {
-                                listOf(Color(0xFF1F1629), Color(0xFF281D2B), Color(0xFF120D18))
-                            } else {
-                                listOf(Color(0xFF0A1424), Color(0xFF12233A), Color(0xFF060B14))
-                            }
-                        )
-                    )
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = (if (isLiteraryTheme) Color(0xFF1D1626) else Color(0xFF0F1B2E)).copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                    modifier = Modifier.widthIn(max = 460.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isLiteraryTheme) Icons.Outlined.MenuBook else Icons.Outlined.TravelExplore,
-                            contentDescription = "Cari di web",
-                            tint = themeAccentColor,
-                            modifier = Modifier.size(40.dp)
-                        )
                         Text(
-                            text = "Topik “${searchQuery.trim()}” belum ada di katalog ${universeFilter.label}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Buka langsung di Browser Ilmu Persuari untuk menjelajahi artikel dan referensi dari web.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f),
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = { onOpenBrowser(searchQuery.trim()) },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = themeAccentColor,
-                                contentColor = Color(0xFF0F141D)
+                            text = heroTitle,
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = 33.sp,
+                                lineHeight = 35.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.8).sp
                             ),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            color = palette.heroTitleColor
+                        )
+                        Text(
+                            text = heroSubtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            ),
+                            color = palette.heroSubtitleColor
+                        )
+                    }
+
+                    // Thin circular outline icon buttons matching mockup top-right
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ExploreOutlineCircleButton(
+                            icon = Icons.Outlined.AutoAwesome,
+                            contentDescription = "Temuan acak",
+                            palette = palette,
+                            modifier = Modifier.testTag("random_discovery_button"),
+                            onClick = {
+                                randomDiscoveryBanner = pickRandomDiscovery(state, universeFilter)
+                            }
+                        )
+                        Box {
+                            ExploreOutlineCircleButton(
+                                icon = Icons.Outlined.FolderSpecial,
+                                contentDescription = "Catatan Penjelajahan Web",
+                                palette = palette,
+                                modifier = Modifier.testTag("explore_open_web_clips_button"),
+                                onClick = onOpenWebClips
+                            )
+                            if (state.webClipNotes.isNotEmpty()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.ctaBg,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = (-2).dp, y = 2.dp)
+                                ) {
+                                    Text(
+                                        text = state.webClipNotes.size.coerceAtMost(99).toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = palette.ctaInk,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Clean Filter Pills (Solid white active, soft frosted inactive)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ExploreUniverseFilter.entries.forEach { filter ->
+                        val selected = universeFilter == filter
+                        Surface(
+                            onClick = {
+                                universeFilter = filter
+                                searchQuery = ""
+                                selectedTopicId = null
+                                scope.launch { listState.scrollToItem(0) }
+                            },
+                            shape = CircleShape,
+                            color = if (selected) palette.activeChipBg else palette.inactiveChipBg,
+                            border = BorderStroke(
+                                width = if (selected) 0.dp else 1.dp,
+                                color = if (selected) Color.Transparent else palette.inactiveChipBorder
+                            ),
+                            shadowElevation = if (selected) 2.dp else 0.dp,
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .testTag("explore_filter_${filter.label.lowercase()}")
                         ) {
-                            Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Cari di Browser Ilmu", fontWeight = FontWeight.SemiBold)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = filter.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = if (selected) palette.activeChipInk else palette.inactiveChipInk
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact quick chip to open Web Notes archive from strip too
+                    Surface(
+                        onClick = onOpenWebClips,
+                        shape = CircleShape,
+                        color = palette.inactiveChipBg,
+                        border = BorderStroke(1.dp, palette.inactiveChipBorder),
+                        modifier = Modifier.heightIn(min = 38.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BookmarkBorder,
+                                contentDescription = null,
+                                tint = palette.inactiveChipInk,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Catatan Web (${state.webClipNotes.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.5.sp
+                                ),
+                                color = palette.inactiveChipInk
+                            )
+                        }
+                    }
+                }
+
+                // Optional Random Discovery spotlight card
+                AnimatedVisibility(
+                    visible = randomDiscoveryBanner != null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    randomDiscoveryBanner?.let { discovery ->
+                        Surface(
+                            onClick = {
+                                when (discovery.type) {
+                                    DiscoveryType.TOPIC -> onOpenTopic(discovery.idStr)
+                                    DiscoveryType.JOURNAL -> onOpenJournal(discovery.idLong)
+                                    DiscoveryType.ARTICLE -> onOpenArticle(discovery.idLong)
+                                }
+                            },
+                            shape = RoundedCornerShape(22.dp),
+                            color = palette.cardBg,
+                            border = BorderStroke(1.2.dp, palette.cardActiveBorder),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "TEMUAN ACAK • ${discovery.badge.uppercase()}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = palette.badgeInk
+                                    )
+                                    Text(
+                                        text = discovery.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = palette.cardTitleInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = discovery.snippet,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.cardBodyInk,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { randomDiscoveryBanner = null },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Tutup temuan acak",
+                                        tint = palette.cardMutedInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-        } else {
-            // Full-bleed interactive world stage
-            HorizontalPager(
-                state = pagerState,
+
+            // 2. Main Editorial Card Stack (pure white/cream rounded cards, zero overlap!)
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("explore_hero_pager")
-            ) { pageIdx ->
-                val topic = displayedTopics.getOrNull(pageIdx) ?: return@HorizontalPager
-                ExploreFullBleedTopicStage(
-                    topic = topic,
-                    onOpenTopic = { onOpenTopic(topic.id) },
-                    onOpenBrowser = { onOpenBrowser(topic.title) }
-                )
-            }
-        }
-
-        // Top Floating Frosted Search Pill + Compact Filter Strip
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .widthIn(max = 640.dp)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ExploreFloatingSearchBar(
-                query = searchQuery,
-                placeholder = searchPlaceholder,
-                accentColor = themeAccentColor,
-                onQueryChange = { searchQuery = it },
-                onSubmitBrowser = {
-                    keyboard?.hide()
-                    onOpenBrowser(searchQuery.trim())
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+            ) {
+                if (displayedTopics.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = palette.cardBg,
+                            border = BorderStroke(1.dp, palette.cardBorder),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.badgeBg,
+                                    modifier = Modifier.size(56.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (universeFilter == ExploreUniverseFilter.LITERARY) {
+                                                Icons.Outlined.MenuBook
+                                            } else {
+                                                Icons.Outlined.TravelExplore
+                                            },
+                                            contentDescription = "Cari di web",
+                                            tint = palette.badgeInk,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Topik “${searchQuery.trim()}” belum ada di katalog ${universeFilter.label}",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = palette.cardTitleInk,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Buka langsung di Browser Ilmu untuk menjelajahi artikel dan referensi dari web.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.cardBodyInk,
+                                    textAlign = TextAlign.Center
+                                )
+                                Button(
+                                    onClick = { onOpenBrowser(searchQuery.trim()) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.ctaBg,
+                                        contentColor = palette.ctaInk
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Cari di Browser Ilmu", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("explore_thumbnail_strip"),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(
+                            items = displayedTopics,
+                            key = { _, topic -> topic.id }
+                        ) { _, topic ->
+                            val isSelected = activeTopic?.id == topic.id
+                            ExploreEditorialSplitCard(
+                                topic = topic,
+                                isSelected = isSelected,
+                                palette = palette,
+                                onSelect = {
+                                    if (isSelected) {
+                                        onOpenTopic(topic.id)
+                                    } else {
+                                        selectedTopicId = topic.id
+                                    }
+                                },
+                                onOpenDetail = { onOpenTopic(topic.id) },
+                                onOpenBrowser = { onOpenBrowser(topic.title) }
+                            )
+                        }
+                        item { Spacer(Modifier.height(6.dp)) }
+                    }
                 }
-            )
+            }
 
+            // 3. Docked Pill Search Bar + Circular Web Button (exact right mockup bottom rhythm)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .widthIn(max = 640.dp)
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 8.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ExploreUniverseFilter.entries.forEach { filter ->
-                    val selected = universeFilter == filter
-                    ExploreFrostedChip(
-                        label = filter.label,
-                        selected = selected,
-                        accentColor = when (filter) {
-                            ExploreUniverseFilter.LITERARY -> Color(0xFFF5C77E)
-                            ExploreUniverseFilter.COSMOS -> Color(0xFF7DD3FC)
-                            ExploreUniverseFilter.ALL -> Color.White
-                        },
-                        onClick = {
-                            universeFilter = filter
-                            searchQuery = ""
-                            scope.launch { pagerState.scrollToPage(0) }
-                        }
-                    )
-                }
-
-                Spacer(Modifier.width(2.dp))
-
                 Surface(
-                    onClick = { randomDiscoveryBanner = pickRandomDiscovery(state, universeFilter) },
                     shape = CircleShape,
-                    color = (if (isLiteraryTheme) Color(0xFF1D1528) else Color(0xFF0E1B2A)).copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, themeAccentColor.copy(alpha = 0.56f)),
+                    color = palette.searchBarBg,
+                    border = BorderStroke(1.dp, palette.searchBarBorder),
+                    shadowElevation = 3.dp,
                     modifier = Modifier
-                        .heightIn(min = 38.dp)
-                        .testTag("random_discovery_button")
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = "Temuan acak",
-                            tint = themeAccentColor,
-                            modifier = Modifier.size(15.dp)
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Cari topik",
+                            tint = palette.searchPlaceholderInk,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = "Temuan Acak",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = randomDiscoveryBanner != null,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                randomDiscoveryBanner?.let { discovery ->
-                    Surface(
-                        onClick = {
-                            when (discovery.type) {
-                                DiscoveryType.TOPIC -> onOpenTopic(discovery.idStr)
-                                DiscoveryType.JOURNAL -> onOpenJournal(discovery.idLong)
-                                DiscoveryType.ARTICLE -> onOpenArticle(discovery.idLong)
-                            }
-                        },
-                        shape = RoundedCornerShape(20.dp),
-                        color = (if (isLiteraryTheme) Color(0xFF1B1424) else Color(0xFF0E1B2C)).copy(alpha = 0.90f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
+                            if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "TEMUAN ACAK • ${discovery.badge.uppercase()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF7DD3FC)
-                                )
-                                Text(
-                                    text = discovery.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
+                                    text = searchPlaceholder,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.searchPlaceholderInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = discovery.snippet,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = palette.searchTextInk,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                cursorBrush = SolidColor(palette.ctaBg),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        keyboard?.hide()
+                                        onOpenBrowser(searchQuery.trim())
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("explore_browser_input")
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
                             IconButton(
-                                onClick = { randomDiscoveryBanner = null },
-                                modifier = Modifier.size(36.dp)
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Tutup temuan acak",
-                                    tint = Color.White.copy(alpha = 0.75f),
+                                    contentDescription = "Hapus pencarian",
+                                    tint = palette.searchPlaceholderInk,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // Bottom Interactive Thumbnail Strip synced with HorizontalPager
-        if (displayedTopics.isNotEmpty()) {
-            LazyRow(
-                state = thumbListState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .widthIn(max = 640.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
-                    .testTag("explore_thumbnail_strip"),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                itemsIndexed(
-                    items = displayedTopics,
-                    key = { _, topic -> topic.id }
-                ) { idx, topic ->
-                    val isSelected = idx == activeIndex
-                    ExploreBottomThumbnailCard(
-                        topic = topic,
-                        selected = isSelected,
-                        onClick = {
-                            scope.launch { pagerState.animateScrollToPage(idx) }
-                        }
-                    )
+                // Circular Web Browser launch button (mirroring circular '+' button in mockup)
+                Surface(
+                    onClick = {
+                        keyboard?.hide()
+                        onOpenBrowser(searchQuery.trim())
+                    },
+                    shape = CircleShape,
+                    color = palette.searchActionBg,
+                    border = BorderStroke(1.dp, palette.searchBarBorder),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .testTag("explore_open_browser_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Public,
+                            contentDescription = "Buka Browser Ilmu",
+                            tint = palette.searchActionInk,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -394,405 +805,289 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun ExploreFloatingSearchBar(
-    query: String,
-    placeholder: String,
-    accentColor: Color,
-    onQueryChange: (String) -> Unit,
-    onSubmitBrowser: () -> Unit
+private fun ExploreOutlineCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    palette: ExplorePalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(palette.headerCircleFill)
+                .border(1.dp, palette.headerCircleBorder, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = palette.headerIconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExploreEditorialSplitCard(
+    topic: ExploreTopic,
+    isSelected: Boolean,
+    palette: ExplorePalette,
+    onSelect: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onOpenBrowser: () -> Unit
+) {
+    val badgeText = topic.yearLabel.ifBlank {
+        if (topic.universe == "LITERARY") "Sastra" else "Kosmos"
+    }
+
     Surface(
-        shape = RoundedCornerShape(50),
-        color = Color(0xFF14181F).copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-        shadowElevation = 6.dp,
+        onClick = onSelect,
+        shape = RoundedCornerShape(24.dp),
+        color = palette.cardBg,
+        border = BorderStroke(
+            width = if (isSelected) 1.6.dp else 1.dp,
+            color = if (isSelected) palette.cardActiveBorder else palette.cardBorder
+        ),
+        shadowElevation = if (isSelected) 5.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
+            .testTag("explore_thumb_${topic.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = "Cari topik",
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(20.dp)
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.62f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color.White,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    cursorBrush = SolidColor(accentColor),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmitBrowser() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("explore_browser_input")
-                )
-            }
-            if (query.isNotEmpty()) {
-                IconButton(
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "Hapus pencarian",
-                        tint = Color.White.copy(alpha = 0.78f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Surface(
-                onClick = onSubmitBrowser,
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.16f),
-                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.28f)),
+            // Left: Editorial text stack matching mockup
+            Column(
                 modifier = Modifier
-                    .height(36.dp)
-                    .testTag("explore_open_browser_button")
+                    .weight(1f)
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // Tiny category row
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Public,
-                        contentDescription = "Buka browser",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "Web",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreFrostedChip(
-    label: String,
-    selected: Boolean,
-    accentColor: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (selected) {
-            accentColor.copy(alpha = 0.24f)
-        } else {
-            Color(0xFF0E1624).copy(alpha = 0.56f)
-        },
-        border = BorderStroke(
-            width = if (selected) 1.2.dp else 0.8.dp,
-            color = if (selected) accentColor.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.24f)
-        ),
-        modifier = Modifier
-            .heightIn(min = 38.dp)
-            .testTag("explore_filter_${label.lowercase()}")
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = Color.White
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExploreFullBleedTopicStage(
-    topic: ExploreTopic,
-    onOpenTopic: () -> Unit,
-    onOpenBrowser: () -> Unit
-) {
-    val accent = remember(topic.accentColorHex) { parseTopicAccentColor(topic.accentColorHex) }
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Full-bleed verified NASA / Wikimedia Commons web image with cosmic vector fallback
-        if (topic.imageUrl.isNotBlank()) {
-            BoundedAsyncImage(
-                model = topic.imageUrl,
-                contentDescription = topic.title,
-                contentScale = ContentScale.Crop,
-                maxDecodePx = 1080,
-                modifier = Modifier.fillMaxSize(),
-                fallbackContent = {
-                    ExploreTopicFallbackArtwork(topic = topic, modifier = Modifier.fillMaxSize())
-                }
-            )
-        } else {
-            ExploreTopicFallbackArtwork(topic = topic, modifier = Modifier.fillMaxSize())
-        }
-
-        // Top + lower vignette gradient scrim for editorial legibility
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0x88050A12),
-                        0.28f to Color(0x18050A12),
-                        0.55f to Color(0x66050A12),
-                        0.78f to Color(0xD8050A12),
-                        1.0f to Color(0xFA04080F)
-                    )
-                )
-        )
-
-        // Lower Editorial Content Block (positioned cleanly above the bottom thumbnail strip)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .widthIn(max = 640.dp)
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Frosted category pill badge matching screenshot style
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF151C26).copy(alpha = 0.72f),
-                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Icon(
                         imageVector = topicCategoryIcon(topic),
                         contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(15.dp)
+                        tint = palette.cardMutedInk,
+                        modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = topic.category,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White.copy(alpha = 0.94f)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = palette.cardMutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (topic.yearLabel.isNotBlank()) {
+                }
+
+                // Bold navy/plum card headline
+                Text(
+                    text = topic.title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 17.5.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.25).sp
+                    ),
+                    color = palette.cardTitleInk,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                // Concise subtitle
+                Text(
+                    text = topic.subtitle.ifBlank { topic.body },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    ),
+                    color = palette.cardBodyInk,
+                    maxLines = if (isSelected) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(2.dp))
+
+                // Bottom metadata badge + minimalist wave ornament (matching mockup!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.badgeBg
+                    ) {
                         Text(
-                            text = "• ${topic.yearLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f)
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.1.sp
+                            ),
+                            color = palette.badgeInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    if (isSelected) {
+                        Surface(
+                            onClick = onOpenDetail,
+                            shape = CircleShape,
+                            color = palette.ctaBg,
+                            modifier = Modifier
+                                .heightIn(min = 28.dp)
+                                .testTag("explore_read_detail_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "Baca",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = palette.ctaInk
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = palette.ctaInk,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenBrowser,
+                            shape = CircleShape,
+                            color = palette.badgeBg,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Box(
+                                modifier = Modifier.size(28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowOutward,
+                                    contentDescription = "Jelajah di browser",
+                                    tint = palette.badgeInk,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        ExploreMiniWaveAccent(
+                            color = palette.accentBarColor,
+                            seed = topic.id.hashCode(),
+                            modifier = Modifier
+                                .width(52.dp)
+                                .height(16.dp)
                         )
                     }
                 }
             }
 
-            // Bold headline
-            Text(
-                text = topic.title,
-                style = MaterialTheme.typography.displayMedium.copy(
-                    fontSize = 31.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp
-                ),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // Crisp editorial summary
-            Text(
-                text = topic.body,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 20.5.sp
-                ),
-                color = Color.White.copy(alpha = 0.86f),
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // Action pills for deep reading & web exploration
-            Row(
-                modifier = Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Right: Clean rounded square image thumbnail matching mockup
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = palette.badgeBg,
+                modifier = Modifier
+                    .size(width = 104.dp, height = 110.dp)
+                    .clickable(onClick = onOpenDetail)
             ) {
-                Surface(
-                    onClick = onOpenTopic,
-                    shape = RoundedCornerShape(50),
-                    color = accent.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .heightIn(min = 42.dp)
-                        .testTag("explore_read_detail_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Baca Selengkapnya",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF07131E)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (topic.imageUrl.isNotBlank()) {
+                        BoundedAsyncImage(
+                            model = topic.imageUrl,
+                            contentDescription = topic.title,
+                            contentScale = ContentScale.Crop,
+                            maxDecodePx = 320,
+                            modifier = Modifier.fillMaxSize(),
+                            fallbackContent = {
+                                ExploreTopicFallbackArtwork(
+                                    topic = topic,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = Color(0xFF07131E),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = onOpenBrowser,
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.34f)),
-                    modifier = Modifier.heightIn(min = 42.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Public,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Jelajah Web",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreBottomThumbnailCard(
-    topic: ExploreTopic,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1.06f else 0.96f,
-        label = "explore_thumb_scale"
-    )
-    val accent = remember(topic.accentColorHex) { parseTopicAccentColor(topic.accentColorHex) }
-    val shape = RoundedCornerShape(14.dp)
-
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = Color(0xFF111A27),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 0.9.dp,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.28f)
-        ),
-        modifier = Modifier
-            .width(84.dp)
-            .height(58.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .testTag("explore_thumb_${topic.id}")
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (topic.imageUrl.isNotBlank()) {
-                BoundedAsyncImage(
-                    model = topic.imageUrl,
-                    contentDescription = topic.title,
-                    contentScale = ContentScale.Crop,
-                    maxDecodePx = 256,
-                    modifier = Modifier.fillMaxSize(),
-                    fallbackContent = {
+                    } else {
                         ExploreTopicFallbackArtwork(
                             topic = topic,
                             compact = true,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                )
-            } else {
-                ExploreTopicFallbackArtwork(
-                    topic = topic,
-                    compact = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0xCC060C16)
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.38f))
+                                .border(1.dp, Color.White.copy(alpha = 0.72f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Buka topik",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
-                        )
-                    )
-            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) accent else Color.Transparent)
-            )
-
-            Text(
-                text = topic.title,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+@Composable
+private fun ExploreMiniWaveAccent(
+    color: Color,
+    seed: Int,
+    modifier: Modifier = Modifier
+) {
+    val heights = remember(seed) {
+        val rng = Random(seed)
+        List(12) { 0.25f + rng.nextFloat() * 0.75f }
+    }
+    Canvas(modifier = modifier) {
+        val barCount = heights.size
+        val step = size.width / barCount
+        val barW = (step * 0.48f).coerceAtLeast(2f)
+        heights.forEachIndexed { idx, frac ->
+            val bh = size.height * frac
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(idx * step, (size.height - bh) / 2f),
+                size = Size(barW, bh),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
             )
         }
     }
@@ -809,114 +1104,47 @@ private fun ExploreTopicFallbackArtwork(
 
     Canvas(
         modifier = modifier.background(
-            if (isLiterary) Color(0xFF150E1E) else Color(0xFF070F1B)
+            if (isLiterary) Color(0xFF3E2940) else Color(0xFF163252)
         )
     ) {
         if (isLiterary) {
-            // Literary & Philosophy theme fallback: warm lamp-lit grand archive & open manuscript
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF241831), Color(0xFF191220), Color(0xFF0E0A14))
+                    colors = listOf(Color(0xFFE49CB9), Color(0xFF915B78), Color(0xFF3B2433))
                 )
             )
             val centerX = size.width * 0.50f
-            val centerY = size.height * (if (compact) 0.48f else 0.37f)
-            val glowRadius = minOf(size.width, size.height) * (if (compact) 0.60f else 0.45f)
+            val centerY = size.height * (if (compact) 0.50f else 0.37f)
+            val glowRadius = minOf(size.width, size.height) * (if (compact) 0.62f else 0.45f)
 
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.36f), Color(0x22EAB676), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = 0.42f), Color.Transparent),
                     center = Offset(centerX, centerY),
                     radius = glowRadius
                 ),
                 radius = glowRadius,
                 center = Offset(centerX, centerY)
             )
-
-            // Architectural library arch silhouette behind the open book
-            val archW = minOf(size.width, size.height) * (if (compact) 0.52f else 0.46f)
-            val archH = archW * 1.18f
-            drawOval(
-                color = Color.White.copy(alpha = 0.08f),
-                topLeft = Offset(centerX - archW * 0.5f, centerY - archH * 0.56f),
-                size = androidx.compose.ui.geometry.Size(archW, archH),
-                style = Stroke(width = if (compact) 1.6f else 3f)
-            )
-
-            // Open illustrated manuscript book silhouette
-            val bookW = minOf(size.width, size.height) * (if (compact) 0.44f else 0.36f)
+            val bookW = minOf(size.width, size.height) * (if (compact) 0.48f else 0.36f)
             val bookH = bookW * 0.62f
-            val leftPage = androidx.compose.ui.graphics.Path().apply {
-                moveTo(centerX, centerY + bookH * 0.42f)
-                cubicTo(
-                    centerX - bookW * 0.25f, centerY + bookH * 0.25f,
-                    centerX - bookW * 0.45f, centerY + bookH * 0.35f,
-                    centerX - bookW * 0.52f, centerY + bookH * 0.28f
-                )
-                lineTo(centerX - bookW * 0.48f, centerY - bookH * 0.32f)
-                cubicTo(
-                    centerX - bookW * 0.28f, centerY - bookH * 0.26f,
-                    centerX - bookW * 0.12f, centerY - bookH * 0.34f,
-                    centerX, centerY - bookH * 0.22f
-                )
-                close()
-            }
-            val rightPage = androidx.compose.ui.graphics.Path().apply {
-                moveTo(centerX, centerY + bookH * 0.42f)
-                cubicTo(
-                    centerX + bookW * 0.25f, centerY + bookH * 0.25f,
-                    centerX + bookW * 0.45f, centerY + bookH * 0.35f,
-                    centerX + bookW * 0.52f, centerY + bookH * 0.28f
-                )
-                lineTo(centerX + bookW * 0.48f, centerY - bookH * 0.32f)
-                cubicTo(
-                    centerX + bookW * 0.28f, centerY - bookH * 0.26f,
-                    centerX + bookW * 0.12f, centerY - bookH * 0.34f,
-                    centerX, centerY - bookH * 0.22f
-                )
-                close()
-            }
-            drawPath(
-                path = leftPage,
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFF6E7CA).copy(alpha = 0.22f), accent.copy(alpha = 0.28f))
-                )
+            drawRoundRect(
+                color = Color(0xFFF8F4EE).copy(alpha = 0.78f),
+                topLeft = Offset(centerX - bookW * 0.5f, centerY - bookH * 0.5f),
+                size = Size(bookW, bookH),
+                cornerRadius = CornerRadius(8f, 8f)
             )
-            drawPath(
-                path = rightPage,
-                brush = Brush.linearGradient(
-                    colors = listOf(accent.copy(alpha = 0.32f), Color(0xFFF6E7CA).copy(alpha = 0.18f))
-                )
-            )
-            drawPath(path = leftPage, color = accent.copy(alpha = 0.72f), style = Stroke(width = if (compact) 1.5f else 2.5f))
-            drawPath(path = rightPage, color = accent.copy(alpha = 0.72f), style = Stroke(width = if (compact) 1.5f else 2.5f))
-
-            // Warm ink / candlelight motes instead of cosmic planets
-            val rng = Random(topic.id.hashCode())
-            val moteCount = if (compact) 10 else 28
-            repeat(moteCount) {
-                val mx = rng.nextFloat() * size.width
-                val my = rng.nextFloat() * size.height * 0.72f
-                val r = (if (compact) 1.2f else 2.4f) * (0.4f + rng.nextFloat() * 0.8f)
-                drawCircle(
-                    color = accent.copy(alpha = 0.25f + rng.nextFloat() * 0.45f),
-                    radius = r,
-                    center = Offset(mx, my)
-                )
-            }
         } else {
-            // Cosmos theme fallback: deep space nebula, stars, and ringed/radiant planet
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF183654), Color(0xFF0A1626), Color(0xFF050A12))
+                    colors = listOf(Color(0xFF5A8AC4), Color(0xFF284874), Color(0xFF12233A))
                 )
             )
-
-            val starCount = if (compact) 14 else 42
+            val starCount = if (compact) 12 else 42
             val rng = Random(topic.id.hashCode())
             repeat(starCount) {
                 val sx = rng.nextFloat() * size.width
-                val sy = rng.nextFloat() * size.height * 0.72f
+                val sy = rng.nextFloat() * size.height * 0.8f
                 val r = (if (compact) 1.2f else 2.2f) * (0.4f + rng.nextFloat() * 0.8f)
                 drawCircle(
                     color = Color.White.copy(alpha = 0.35f + rng.nextFloat() * 0.55f),
@@ -924,38 +1152,26 @@ private fun ExploreTopicFallbackArtwork(
                     center = Offset(sx, sy)
                 )
             }
-
             val cx = size.width * 0.52f
-            val cy = size.height * (if (compact) 0.48f else 0.36f)
+            val cy = size.height * (if (compact) 0.50f else 0.36f)
             val planetRadius = minOf(size.width, size.height) * (if (compact) 0.28f else 0.23f)
 
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.48f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = planetRadius * 2.2f
-                ),
-                radius = planetRadius * 2.2f,
-                center = Offset(cx, cy)
-            )
-
-            drawCircle(
                 brush = Brush.linearGradient(
-                    colors = listOf(accent, Color(0xFF0C1A2A)),
+                    colors = listOf(accent, Color(0xFF1D3554)),
                     start = Offset(cx - planetRadius, cy - planetRadius),
                     end = Offset(cx + planetRadius, cy + planetRadius)
                 ),
                 radius = planetRadius,
                 center = Offset(cx, cy)
             )
-
             if (topic.id.contains("j1407") || topic.category.contains("Ring", ignoreCase = true) || topic.id.contains("planet")) {
                 rotate(degrees = -16f, pivot = Offset(cx, cy)) {
                     drawOval(
-                        color = accent.copy(alpha = 0.65f),
-                        topLeft = Offset(cx - planetRadius * 1.9f, cy - planetRadius * 0.36f),
-                        size = androidx.compose.ui.geometry.Size(planetRadius * 3.8f, planetRadius * 0.72f),
-                        style = Stroke(width = if (compact) 2f else 5f)
+                        color = Color.White.copy(alpha = 0.72f),
+                        topLeft = Offset(cx - planetRadius * 1.85f, cy - planetRadius * 0.34f),
+                        size = Size(planetRadius * 3.7f, planetRadius * 0.68f),
+                        style = Stroke(width = if (compact) 2f else 4.5f)
                     )
                 }
             }
@@ -973,16 +1189,16 @@ fun ExploreDetailScreen(
     val uColors = LocalUniverseColors.current
     val appearance = LocalUniverseAppearance.current
 
-    ReflectAtmosphereBackdrop {
+    ThemeAtmosphereBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            ReflectTopBar(
+            EditorialTopBar(
                 title = topic?.category ?: "Eksplorasi",
-                onBack = onBack,
-                useLightHeroInk = true
+                subtitle = if (topic?.universe == "LITERARY") "Sastra & Filsafat" else "Katalog Kosmos",
+                onBack = onBack
             )
             if (topic == null) {
                 EmptyUniverseState(
@@ -997,15 +1213,16 @@ fun ExploreDetailScreen(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, uColors.reflectGlassBorder),
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, uColors.hairlineBorder),
+                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(216.dp)
+                            .height(220.dp)
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             if (topic.imageUrl.isNotBlank()) {
@@ -1027,7 +1244,7 @@ fun ExploreDetailScreen(
                                     .fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
-                                            colors = listOf(Color.Transparent, Color(0xAA06101B))
+                                            colors = listOf(Color.Transparent, Color(0x9906101B))
                                         )
                                     )
                             )
@@ -1049,7 +1266,12 @@ fun ExploreDetailScreen(
                         }
                     }
 
-                    ReflectGlassCard(strong = true) {
+                    Surface(
+                        shape = RoundedCornerShape(uColors.cardCorner),
+                        color = uColors.cardSurfaceSolid,
+                        border = BorderStroke(1.dp, uColors.hairlineBorder),
+                        shadowElevation = 2.dp
+                    ) {
                         Column(
                             modifier = Modifier.padding(22.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)

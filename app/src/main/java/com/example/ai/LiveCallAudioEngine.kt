@@ -19,11 +19,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -137,9 +137,9 @@ class LiveCallAudioEngine(
             return false
         }
 
-        // Tighter capture & playback ring buffers cut hardware latency while staying above minBufferSize.
-        val recordBufferBytes = maxOf(minRecordBuf, INPUT_FRAME_BYTES * 4)
-        val trackBufferBytes = maxOf(minTrackBuf, 2048)
+        // Generous AudioTrack ring buffer eliminates OS/GC underrun crackles while MODE_STREAM starts immediately.
+        val recordBufferBytes = maxOf(minRecordBuf, INPUT_FRAME_BYTES * 6)
+        val trackBufferBytes = maxOf(minTrackBuf * 2, OUTPUT_TRACK_BUFFER_MIN_BYTES)
 
         return try {
             val record = createBestAudioRecord(recordBufferBytes)
@@ -171,11 +171,9 @@ class LiveCallAudioEngine(
             audioRecord = record
             audioTrack = track
             runCatching { track.setVolume(outputVolume) }
-            val queue = Channel<ByteArray>(
-                capacity = OUTPUT_QUEUE_CAPACITY,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST,
-                onUndeliveredElement = { callbacks.onAudioDropoutDetected() }
-            )
+            // Unlimited per-turn queue prevents Gemini Live burst packets from being dropped mid-sentence;
+            // barge-in flush still clears queued audio immediately in interruptOutputPlayback().
+            val queue = Channel<ByteArray>(capacity = Channel.UNLIMITED)
             outputQueue = queue
             running.set(true)
 
@@ -317,29 +315,45 @@ class LiveCallAudioEngine(
         playbackJob?.cancel()
         playbackJob = scope.launch(Dispatchers.IO) {
             while (isActive && running.get()) {
-                val pcmChunk = try {
+                val firstChunk = try {
                     queue.receive()
                 } catch (_: CancellationException) {
                     break
                 } catch (_: Exception) {
                     break
                 }
-                if (pcmChunk.isEmpty() || !running.get() || userPaused.get() || externallyPaused.get()) {
+                if (firstChunk.isEmpty() || !running.get() || userPaused.get() || externallyPaused.get()) {
                     continue
                 }
                 idleDebounceJob?.cancel()
                 idleDebounceJob = null
                 val startEpoch = playbackFlushEpoch.get()
+                val isUtteranceStart = !playbackActive.get()
+
+                val pcmChunk = collectCoalescedPcmChunk(
+                    queue = queue,
+                    firstChunk = firstChunk,
+                    waitForInitialJitterCushion = isUtteranceStart,
+                    startEpoch = startEpoch
+                )
+                if (pcmChunk.isEmpty() || !running.get() || userPaused.get() || externallyPaused.get() || startEpoch != playbackFlushEpoch.get()) {
+                    continue
+                }
+
                 if (!playbackActive.getAndSet(true)) {
                     callbacks.onOutputPlaybackStarted(SystemClock.elapsedRealtime())
                 }
                 val rms = computePcm16Rms(pcmChunk, pcmChunk.size)
                 emitOutputAmplitudeThrottled(rms)
 
+                if (track.state == AudioTrack.STATE_INITIALIZED && track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    runCatching { track.play() }
+                }
+
                 var offset = 0
-                while (offset < pcmChunk.size && running.get() && !userPaused.get() && startEpoch == playbackFlushEpoch.get()) {
+                while (offset < pcmChunk.size && running.get() && !userPaused.get() && !externallyPaused.get() && startEpoch == playbackFlushEpoch.get()) {
                     val written = runCatching {
-                        track.write(pcmChunk, offset, pcmChunk.size - offset)
+                        track.write(pcmChunk, offset, pcmChunk.size - offset, AudioTrack.WRITE_BLOCKING)
                     }.getOrDefault(-1)
                     if (written <= 0) break
                     offset += written
@@ -356,6 +370,52 @@ class LiveCallAudioEngine(
                 callbacks.onOutputPlaybackIdle()
             }
         }
+    }
+
+    private suspend fun collectCoalescedPcmChunk(
+        queue: Channel<ByteArray>,
+        firstChunk: ByteArray,
+        waitForInitialJitterCushion: Boolean,
+        startEpoch: Long
+    ): ByteArray {
+        val out = ByteArrayOutputStream(maxOf(firstChunk.size, INITIAL_PREBUFFER_BYTES))
+        out.write(firstChunk)
+
+        if (waitForInitialJitterCushion && out.size() < INITIAL_PREBUFFER_BYTES) {
+            val deadlineMs = SystemClock.elapsedRealtime() + INITIAL_PREBUFFER_MAX_WAIT_MS
+            while (
+                out.size() < INITIAL_PREBUFFER_BYTES &&
+                SystemClock.elapsedRealtime() < deadlineMs &&
+                running.get() &&
+                !userPaused.get() &&
+                !externallyPaused.get() &&
+                startEpoch == playbackFlushEpoch.get()
+            ) {
+                var drainedAny = false
+                while (out.size() < MAX_COALESCED_WRITE_BYTES) {
+                    val next = queue.tryReceive().getOrNull() ?: break
+                    if (next.isNotEmpty()) {
+                        out.write(next)
+                        drainedAny = true
+                    }
+                }
+                if (out.size() >= INITIAL_PREBUFFER_BYTES) break
+                if (!drainedAny) {
+                    delay(12L)
+                }
+            }
+        }
+
+        while (out.size() < MAX_COALESCED_WRITE_BYTES) {
+            val next = queue.tryReceive().getOrNull() ?: break
+            if (next.isNotEmpty()) {
+                out.write(next)
+            }
+        }
+
+        val raw = out.toByteArray()
+        val evenSize = raw.size - (raw.size % 2)
+        return if (evenSize == raw.size) raw else raw.copyOf(evenSize)
     }
 
     private fun scheduleDebouncedPlaybackIdle(expectedEpoch: Long) {
@@ -624,8 +684,12 @@ class LiveCallAudioEngine(
         const val INPUT_SAMPLE_RATE_HZ = 16_000
         const val OUTPUT_SAMPLE_RATE_HZ = 24_000
         const val INPUT_FRAME_BYTES = 640 // 20ms @ 16kHz 16-bit mono PCM
-        const val OUTPUT_QUEUE_CAPACITY = 28 // ~560ms bounded queue prevents multi-second audio backlog
-        const val OUTPUT_IDLE_DEBOUNCE_MS = 240L
+        const val OUTPUT_QUEUE_CAPACITY = Channel.UNLIMITED
+        const val OUTPUT_TRACK_BUFFER_MIN_BYTES = 16_384 // ~341ms @ 24kHz 16-bit mono PCM
+        const val INITIAL_PREBUFFER_BYTES = 4_800 // ~100ms initial jitter cushion
+        const val INITIAL_PREBUFFER_MAX_WAIT_MS = 90L
+        const val MAX_COALESCED_WRITE_BYTES = 8_192 // ~170ms contiguous write window
+        const val OUTPUT_IDLE_DEBOUNCE_MS = 380L
         private const val LOCAL_SPEECH_START_THRESHOLD = 0.095f
         private const val LOCAL_SPEECH_HANGOVER_MS = 520L
         private val MIME_RATE_REGEX = Regex("rate=(\\d{4,6})", RegexOption.IGNORE_CASE)

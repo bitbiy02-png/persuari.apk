@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -471,40 +472,95 @@ fun LunariCollageStudioSheet(
             initialCollage?.photos?.let { addAll(it) }
         }
     }
+    val context = LocalContext.current
     var replacingPhotoIndex by remember { mutableIntStateOf(-1) }
     var isImporting by remember { mutableStateOf(false) }
 
+    fun handleMultiPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        scope.launch {
+            isImporting = true
+            val copied = onCopyMultipleUris(uris)
+            copied.forEach { path ->
+                photos.add(CollagePhotoItem(path = path))
+            }
+            if (copied.isEmpty()) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Gagal memuat foto yang dipilih. Coba pilih ulang gambar.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+            isImporting = false
+        }
+    }
+
     val multiPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(10)
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                isImporting = true
-                val copied = onCopyMultipleUris(uris)
-                copied.forEach { path ->
-                    photos.add(CollagePhotoItem(path = path))
-                }
-                isImporting = false
+    ) { uris -> handleMultiPicked(uris) }
+
+    val multiDocFallbackPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> handleMultiPicked(uris) }
+
+    fun launchMultiImagePicker() {
+        try {
+            multiPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: android.content.ActivityNotFoundException) {
+            runCatching { multiDocFallbackPicker.launch(arrayOf("image/*")) }.onFailure { err ->
+                android.widget.Toast.makeText(
+                    context,
+                    SafeImageProcessor.describeError(err),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        } catch (t: Throwable) {
+            runCatching { multiDocFallbackPicker.launch(arrayOf("image/*")) }.onFailure { err ->
+                android.widget.Toast.makeText(
+                    context,
+                    SafeImageProcessor.describeError(err ?: t),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
 
-    val singleReplacePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        val idx = replacingPhotoIndex
-        replacingPhotoIndex = -1
-        if (uri != null && idx in photos.indices) {
-            scope.launch {
-                isImporting = true
-                val copied = onCopySingleUri(uri)
-                if (!copied.isNullOrBlank()) {
-                    photos[idx] = photos[idx].copy(path = copied)
+    val singleReplacePicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
+            val idx = replacingPhotoIndex
+            replacingPhotoIndex = -1
+            if (idx in photos.indices) {
+                scope.launch {
+                    isImporting = true
+                    val copied = onCopySingleUri(uri)
+                    if (!copied.isNullOrBlank()) {
+                        photos[idx] = photos[idx].copy(path = copied)
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Gagal mengganti foto. Coba pilih gambar lain.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    isImporting = false
                 }
-                isImporting = false
             }
+        },
+        onError = { msg ->
+            replacingPhotoIndex = -1
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
         }
-    }
+    )
 
     val previewCollage = remember(title, layout, sizePreset, alignment, photos.toList()) {
         CollageBlockData(
@@ -577,11 +633,7 @@ fun LunariCollageStudioSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(132.dp)
-                        .clickable {
-                            multiPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
+                        .clickable { launchMultiImagePicker() }
                         .testTag("collage_pick_photos_empty"),
                     shape = RoundedCornerShape(16.dp),
                     color = uColors.sandSurface,
@@ -614,11 +666,7 @@ fun LunariCollageStudioSheet(
             }
 
             OutlinedButton(
-                onClick = {
-                    multiPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
+                onClick = { launchMultiImagePicker() },
                 enabled = !isImporting,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -731,9 +779,7 @@ fun LunariCollageStudioSheet(
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             replacingPhotoIndex = idx
-                                            singleReplacePicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
+                                            singleReplacePicker.launchGallery()
                                         }
                                 )
                                 OutlinedTextField(
@@ -776,9 +822,7 @@ fun LunariCollageStudioSheet(
                                         IconButton(
                                             onClick = {
                                                 replacingPhotoIndex = idx
-                                                singleReplacePicker.launch(
-                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                )
+                                                singleReplacePicker.launchGallery()
                                             },
                                             modifier = Modifier.size(30.dp)
                                         ) {

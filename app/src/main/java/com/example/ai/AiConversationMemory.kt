@@ -41,6 +41,7 @@ object AiConversationMemory {
         "edit", "ganti", "selesai", "centang", "complete", "done",
         "home", "pustaka", "library", "jelajah", "explore", "profil",
         "profile", "galeri", "gallery", "browser", "produktivitas",
+        "wishlist", "impian", "dream", "wish", "pengingat", "agenda",
         "persuari", "semesta",
         // School & Learning Ecosystem keywords
         "pelajaran", "mapel", "mata pelajaran", "sekolah", "kuliah", "kelas",
@@ -77,7 +78,7 @@ object AiConversationMemory {
         maxTotalChars: Int = MAX_CONTEXT_CHARS
     ): PreparedConversationContext {
         val clean = deduplicateAdjacent(
-            allMessages.filter { !it.isStreaming && it.text.isNotBlank() }
+            allMessages.filter { !it.isStreaming && (it.text.isNotBlank() || !it.imagePath.isNullOrBlank()) }
         )
         if (clean.isEmpty()) {
             return PreparedConversationContext(
@@ -133,7 +134,8 @@ object AiConversationMemory {
             val prev = result.lastOrNull()
             val sameTurn = prev != null &&
                 prev.role == msg.role &&
-                prev.text.trim().equals(msg.text.trim(), ignoreCase = true)
+                prev.text.trim().equals(msg.text.trim(), ignoreCase = true) &&
+                prev.imagePath == msg.imagePath
             if (!sameTurn) {
                 result.add(msg)
             }
@@ -153,7 +155,13 @@ object AiConversationMemory {
                 .forEach { highlights.add(it) }
         }
         for (msg in prunedMessages) {
-            val singleLine = msg.text.replace(Regex("\\s+"), " ").trim()
+            val baseText = msg.text.replace(Regex("\\s+"), " ").trim()
+            val singleLine = when {
+                baseText.isNotBlank() && !msg.imagePath.isNullOrBlank() -> "[Foto] $baseText"
+                baseText.isNotBlank() -> baseText
+                !msg.imagePath.isNullOrBlank() -> "[Foto terlampir]"
+                else -> ""
+            }
             if (singleLine.isBlank()) continue
             val prefix = if (msg.role == AiChatRole.USER) "User:" else "Lunari:"
             val snippet = if (singleLine.length > 72) {
@@ -250,7 +258,8 @@ object AiConversationMemory {
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
                 val text = obj.optString("text", "").trim()
-                if (text.isBlank()) continue
+                val imagePath = obj.optString("imagePath", "").takeIf { it.isNotBlank() }
+                if (text.isBlank() && imagePath == null) continue
                 val role = runCatching { AiChatRole.valueOf(obj.optString("role", "USER")) }
                     .getOrDefault(AiChatRole.USER)
                 messages.add(
@@ -260,7 +269,8 @@ object AiConversationMemory {
                         text = text,
                         timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis()),
                         isStreaming = false,
-                        toolBadge = obj.optString("toolBadge", "").takeIf { it.isNotBlank() }
+                        toolBadge = obj.optString("toolBadge", "").takeIf { it.isNotBlank() },
+                        imagePath = imagePath
                     )
                 )
             }
@@ -285,7 +295,7 @@ object AiConversationMemory {
     ) = withContext(Dispatchers.IO) {
         try {
             val clean = deduplicateAdjacent(
-                messages.filter { !it.isStreaming && it.text.isNotBlank() }
+                messages.filter { !it.isStreaming && (it.text.isNotBlank() || !it.imagePath.isNullOrBlank()) }
             ).takeLast(MAX_PERSISTED_MESSAGES)
 
             val root = JSONObject().apply {
@@ -304,6 +314,9 @@ object AiConversationMemory {
                                     put("timestampMillis", msg.timestampMillis)
                                     if (!msg.toolBadge.isNullOrBlank()) {
                                         put("toolBadge", msg.toolBadge)
+                                    }
+                                    if (!msg.imagePath.isNullOrBlank()) {
+                                        put("imagePath", msg.imagePath)
                                     }
                                 }
                             )

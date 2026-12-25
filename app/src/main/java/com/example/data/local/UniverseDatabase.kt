@@ -35,9 +35,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LearningMaterialEntity::class,
         LearningChunkEntity::class,
         LearningAssessmentEntity::class,
-        NoteFolderEntity::class
+        NoteFolderEntity::class,
+        PersonalMovieEntity::class,
+        MovieDiaryEntryEntity::class,
+        CollectionMetaEntity::class,
+        CollectionEngineItemEntity::class,
+        DreamWallEntity::class
     ],
-    version = 7,
+    version = 10,
     exportSchema = false
 )
 abstract class UniverseDatabase : RoomDatabase() {
@@ -62,6 +67,10 @@ abstract class UniverseDatabase : RoomDatabase() {
     abstract fun learningChunkDao(): LearningChunkDao
     abstract fun learningAssessmentDao(): LearningAssessmentDao
     abstract fun noteFolderDao(): NoteFolderDao
+    abstract fun personalMovieDao(): PersonalMovieDao
+    abstract fun movieDiaryDao(): MovieDiaryDao
+    abstract fun collectionEngineDao(): CollectionEngineDao
+    abstract fun dreamWallDao(): DreamWallDao
 
     companion object {
         const val DATABASE_NAME = "my_little_universe.db"
@@ -448,13 +457,142 @@ abstract class UniverseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `personal_movies` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `tmdbId` INTEGER,
+                        `title` TEXT NOT NULL,
+                        `originalTitle` TEXT NOT NULL,
+                        `releaseYear` INTEGER NOT NULL,
+                        `releaseDate` TEXT NOT NULL,
+                        `runtimeMinutes` INTEGER NOT NULL,
+                        `genresCsv` TEXT NOT NULL,
+                        `overview` TEXT NOT NULL,
+                        `directorOrCreator` TEXT NOT NULL,
+                        `posterPath` TEXT NOT NULL,
+                        `backdropPath` TEXT NOT NULL,
+                        `posterUrlCache` TEXT NOT NULL,
+                        `backdropUrlCache` TEXT NOT NULL,
+                        `localPosterPath` TEXT NOT NULL,
+                        `tmdbVoteAverage` REAL NOT NULL,
+                        `isWatched` INTEGER NOT NULL,
+                        `isWatchlist` INTEGER NOT NULL,
+                        `isFavorite` INTEGER NOT NULL,
+                        `personalRating` REAL NOT NULL,
+                        `personalReview` TEXT NOT NULL,
+                        `shortQuote` TEXT NOT NULL,
+                        `watchedDateMillis` INTEGER NOT NULL,
+                        `rewatchCount` INTEGER NOT NULL,
+                        `tagsCsv` TEXT NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_personal_movies_tmdbId` ON `personal_movies` (`tmdbId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_movies_isWatched` ON `personal_movies` (`isWatched`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_movies_isWatchlist` ON `personal_movies` (`isWatchlist`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_movies_isFavorite` ON `personal_movies` (`isFavorite`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `movie_diary_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `movieId` INTEGER NOT NULL,
+                        `watchedDateMillis` INTEGER NOT NULL,
+                        `rating` REAL NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `isRewatch` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_movie_diary_entries_movieId` ON `movie_diary_entries` (`movieId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_movie_diary_entries_watchedDateMillis` ON `movie_diary_entries` (`watchedDateMillis`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collection_metadata` (
+                        `collectionId` INTEGER NOT NULL PRIMARY KEY,
+                        `categoryKey` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `accentHex` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collection_engine_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `collectionId` INTEGER NOT NULL,
+                        `categoryKey` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `subtitle` TEXT NOT NULL,
+                        `artworkUrl` TEXT NOT NULL,
+                        `localImagePath` TEXT NOT NULL,
+                        `externalProvider` TEXT NOT NULL,
+                        `externalId` TEXT NOT NULL,
+                        `refEntityId` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_engine_items_collectionId` ON `collection_engine_items` (`collectionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_engine_items_categoryKey` ON `collection_engine_items` (`categoryKey`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_collection_engine_items_collectionId_categoryKey_externalProvider_externalId` ON `collection_engine_items` (`collectionId`, `categoryKey`, `externalProvider`, `externalId`)")
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `personal_movies` ADD COLUMN `originalLanguage` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dream_wall_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `personalNotes` TEXT NOT NULL,
+                        `photoPath` TEXT NOT NULL,
+                        `paperType` TEXT NOT NULL,
+                        `targetTimeLabel` TEXT NOT NULL,
+                        `unlockDateMillis` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `slotIndex` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dream_wall_items_ownerId` ON `dream_wall_items` (`ownerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dream_wall_items_ownerId_slotIndex` ON `dream_wall_items` (`ownerId`, `slotIndex`)")
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         @Volatile

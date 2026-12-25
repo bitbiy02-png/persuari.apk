@@ -51,7 +51,7 @@ class LunariVoiceUpgradeTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `voice settings store persists clamps out of bounds values and resets to Achird`() {
+    fun `voice settings store persists clamps out of bounds values and resets to Achernar`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         LunariVoiceSettingsStore.reset(context)
 
@@ -72,7 +72,7 @@ class LunariVoiceUpgradeTest {
         assertEquals(saved, reloaded)
 
         val reset = LunariVoiceSettingsStore.reset(context)
-        assertEquals(LunariVoicePreset.ACHIRD, reset.preset)
+        assertEquals(LunariVoicePreset.ACHERNAR, reset.preset)
         assertEquals(LunariVoiceSettings.DEFAULT_SPEAKING_SPEED, reset.speakingSpeed, 0.001f)
         assertEquals(LunariVoiceSettings.DEFAULT_VOLUME, reset.volume, 0.001f)
     }
@@ -342,7 +342,7 @@ class LunariVoiceUpgradeTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("lunari_voice_settings_sheet").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("voice_preset_umbriel").performClick()
+        composeTestRule.onNodeWithTag("voice_preset_umbriel").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Suara aktif: Umbriel • Sama di Chat AI & Live Call").assertIsDisplayed()
 
@@ -354,7 +354,7 @@ class LunariVoiceUpgradeTest {
         composeTestRule.onNodeWithTag("voice_reset_default_btn").performClick()
         composeTestRule.waitForIdle()
         assertEquals(1, resetCalls)
-        composeTestRule.onNodeWithText("Suara aktif: Achird • Sama di Chat AI & Live Call").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Suara aktif: Achernar • Sama di Chat AI & Live Call").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("voice_settings_done_btn").performClick()
         assertTrue(closed)

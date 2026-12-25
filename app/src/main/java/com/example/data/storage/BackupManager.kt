@@ -28,7 +28,9 @@ data class BackupSummary(
     val mediaFilesCount: Int,
     val todoCount: Int = 0,
     val calendarEventCount: Int = 0,
-    val bookmarkCount: Int = 0
+    val bookmarkCount: Int = 0,
+    val movieCount: Int = 0,
+    val movieDiaryCount: Int = 0
 )
 
 class BackupManager(
@@ -73,6 +75,10 @@ class BackupManager(
                 val todos = database.todoTaskDao().getAllOnce()
                 val calendarEvents = database.calendarEventDao().getAllOnce()
                 val bookmarks = database.webBookmarkDao().getAllOnce()
+                val movies = database.personalMovieDao().getAllOnce()
+                val movieDiary = database.movieDiaryDao().getAllOnce()
+                val collectionMetas = database.collectionEngineDao().getAllMetaOnce()
+                val collectionEngineItems = database.collectionEngineDao().getAllEngineItemsOnce()
 
                 val filesToInclude = linkedMapOf<String, File>()
                 fun registerPath(absPath: String): String {
@@ -85,7 +91,7 @@ class BackupManager(
                 }
 
                 val rootJson = JSONObject().apply {
-                    put("schemaVersion", 3)
+                    put("schemaVersion", 4)
                     put("exportedAt", System.currentTimeMillis())
 
                     put("noteFolders", JSONArray().apply {
@@ -298,6 +304,87 @@ class BackupManager(
                             })
                         }
                     })
+
+                    put("personalMovies", JSONArray().apply {
+                        movies.forEach { m ->
+                            put(JSONObject().apply {
+                                put("id", m.id)
+                                put("tmdbId", m.tmdbId ?: JSONObject.NULL)
+                                put("title", m.title)
+                                put("originalTitle", m.originalTitle)
+                                put("originalLanguage", m.originalLanguage)
+                                put("releaseYear", m.releaseYear)
+                                put("releaseDate", m.releaseDate)
+                                put("runtimeMinutes", m.runtimeMinutes)
+                                put("genresCsv", m.genresCsv)
+                                put("overview", m.overview)
+                                put("directorOrCreator", m.directorOrCreator)
+                                put("posterPath", m.posterPath)
+                                put("backdropPath", m.backdropPath)
+                                put("posterUrlCache", m.posterUrlCache)
+                                put("backdropUrlCache", m.backdropUrlCache)
+                                put("localPosterRelPath", registerPath(m.localPosterPath))
+                                put("tmdbVoteAverage", m.tmdbVoteAverage)
+                                put("isWatched", m.isWatched)
+                                put("isWatchlist", m.isWatchlist)
+                                put("isFavorite", m.isFavorite)
+                                put("personalRating", m.personalRating.toDouble())
+                                put("personalReview", m.personalReview)
+                                put("shortQuote", m.shortQuote)
+                                put("watchedDateMillis", m.watchedDateMillis)
+                                put("rewatchCount", m.rewatchCount)
+                                put("tagsCsv", m.tagsCsv)
+                                put("addedAt", m.addedAt)
+                                put("updatedAt", m.updatedAt)
+                            })
+                        }
+                    })
+
+                    put("movieDiaryEntries", JSONArray().apply {
+                        movieDiary.forEach { d ->
+                            put(JSONObject().apply {
+                                put("id", d.id)
+                                put("movieId", d.movieId)
+                                put("watchedDateMillis", d.watchedDateMillis)
+                                put("rating", d.rating.toDouble())
+                                put("note", d.note)
+                                put("isRewatch", d.isRewatch)
+                                put("createdAt", d.createdAt)
+                            })
+                        }
+                    })
+
+                    put("collectionMeta", JSONArray().apply {
+                        collectionMetas.forEach { meta ->
+                            put(JSONObject().apply {
+                                put("collectionId", meta.collectionId)
+                                put("categoryKey", meta.categoryKey)
+                                put("sortOrder", meta.sortOrder)
+                                put("accentHex", meta.accentHex)
+                                put("updatedAt", meta.updatedAt)
+                            })
+                        }
+                    })
+
+                    put("collectionEngineItems", JSONArray().apply {
+                        collectionEngineItems.forEach { item ->
+                            put(JSONObject().apply {
+                                put("id", item.id)
+                                put("collectionId", item.collectionId)
+                                put("categoryKey", item.categoryKey)
+                                put("title", item.title)
+                                put("subtitle", item.subtitle)
+                                put("artworkUrl", item.artworkUrl)
+                                put("localImageRelPath", registerPath(item.localImagePath))
+                                put("externalProvider", item.externalProvider)
+                                put("externalId", item.externalId)
+                                put("refEntityId", item.refEntityId)
+                                put("note", item.note)
+                                put("sortOrder", item.sortOrder)
+                                put("addedAt", item.addedAt)
+                            })
+                        }
+                    })
                 }
 
                 ZipOutputStream(outputStream).use { zip ->
@@ -325,7 +412,9 @@ class BackupManager(
                     mediaFilesCount = filesToInclude.size,
                     todoCount = todos.size,
                     calendarEventCount = calendarEvents.size,
-                    bookmarkCount = bookmarks.size
+                    bookmarkCount = bookmarks.size,
+                    movieCount = movies.size,
+                    movieDiaryCount = movieDiary.size
                 )
             }
         }
@@ -649,6 +738,104 @@ class BackupManager(
                     }
                 }
 
+                val movies = mutableListOf<PersonalMovieEntity>()
+                root.optJSONArray("personalMovies")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val tmdbId = if (o.isNull("tmdbId")) null else o.optInt("tmdbId")
+                        movies.add(
+                            PersonalMovieEntity(
+                                id = o.getLong("id"),
+                                tmdbId = tmdbId,
+                                title = o.getString("title"),
+                                originalTitle = o.optString("originalTitle", ""),
+                                originalLanguage = o.optString("originalLanguage", ""),
+                                releaseYear = o.optInt("releaseYear", 0),
+                                releaseDate = o.optString("releaseDate", ""),
+                                runtimeMinutes = o.optInt("runtimeMinutes", 0),
+                                genresCsv = o.optString("genresCsv", ""),
+                                overview = o.optString("overview", ""),
+                                directorOrCreator = o.optString("directorOrCreator", ""),
+                                posterPath = o.optString("posterPath", ""),
+                                backdropPath = o.optString("backdropPath", ""),
+                                posterUrlCache = o.optString("posterUrlCache", ""),
+                                backdropUrlCache = o.optString("backdropUrlCache", ""),
+                                localPosterPath = restoreRelPath(o.optString("localPosterRelPath", "")),
+                                tmdbVoteAverage = o.optDouble("tmdbVoteAverage", 0.0),
+                                isWatched = o.optBoolean("isWatched", false),
+                                isWatchlist = o.optBoolean("isWatchlist", false),
+                                isFavorite = o.optBoolean("isFavorite", false),
+                                personalRating = o.optDouble("personalRating", 0.0).toFloat(),
+                                personalReview = o.optString("personalReview", ""),
+                                shortQuote = o.optString("shortQuote", ""),
+                                watchedDateMillis = o.optLong("watchedDateMillis", 0L),
+                                rewatchCount = o.optInt("rewatchCount", 0),
+                                tagsCsv = o.optString("tagsCsv", ""),
+                                addedAt = o.optLong("addedAt", System.currentTimeMillis()),
+                                updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+
+                val movieDiary = mutableListOf<MovieDiaryEntryEntity>()
+                root.optJSONArray("movieDiaryEntries")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        movieDiary.add(
+                            MovieDiaryEntryEntity(
+                                id = o.getLong("id"),
+                                movieId = o.getLong("movieId"),
+                                watchedDateMillis = o.getLong("watchedDateMillis"),
+                                rating = o.optDouble("rating", 0.0).toFloat(),
+                                note = o.optString("note", ""),
+                                isRewatch = o.optBoolean("isRewatch", false),
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+
+                val collectionMetas = mutableListOf<CollectionMetaEntity>()
+                root.optJSONArray("collectionMeta")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        collectionMetas.add(
+                            CollectionMetaEntity(
+                                collectionId = o.getLong("collectionId"),
+                                categoryKey = o.optString("categoryKey", CollectionCategoryKeys.CUSTOM),
+                                sortOrder = o.optInt("sortOrder", 0),
+                                accentHex = o.optString("accentHex", "#559FCE"),
+                                updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+
+                val collectionEngineItems = mutableListOf<CollectionEngineItemEntity>()
+                root.optJSONArray("collectionEngineItems")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        collectionEngineItems.add(
+                            CollectionEngineItemEntity(
+                                id = o.getLong("id"),
+                                collectionId = o.getLong("collectionId"),
+                                categoryKey = o.optString("categoryKey", CollectionCategoryKeys.CUSTOM),
+                                title = o.getString("title"),
+                                subtitle = o.optString("subtitle", ""),
+                                artworkUrl = o.optString("artworkUrl", ""),
+                                localImagePath = restoreRelPath(o.optString("localImageRelPath", "")),
+                                externalProvider = o.optString("externalProvider", "manual"),
+                                externalId = o.optString("externalId", ""),
+                                refEntityId = o.optLong("refEntityId", 0L),
+                                note = o.optString("note", ""),
+                                sortOrder = o.optInt("sortOrder", 0),
+                                addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+
                 database.withTransaction {
                     database.noteFolderDao().deleteAll()
                     database.journalDao().deleteAll()
@@ -663,6 +850,10 @@ class BackupManager(
                     database.todoTaskDao().deleteAll()
                     database.calendarEventDao().deleteAll()
                     database.webBookmarkDao().deleteAll()
+                    database.personalMovieDao().deleteAll()
+                    database.movieDiaryDao().deleteAll()
+                    database.collectionEngineDao().deleteAllMeta()
+                    database.collectionEngineDao().deleteAllItems()
 
                     database.noteFolderDao().insertAll(noteFolders)
                     database.journalDao().insertAll(journals)
@@ -676,6 +867,10 @@ class BackupManager(
                     database.todoTaskDao().insertAll(todos)
                     database.calendarEventDao().insertAll(calendarEvents)
                     database.webBookmarkDao().insertAll(bookmarks)
+                    database.personalMovieDao().insertAll(movies)
+                    database.movieDiaryDao().insertAll(movieDiary)
+                    database.collectionEngineDao().insertAllMeta(collectionMetas)
+                    database.collectionEngineDao().insertAllItems(collectionEngineItems)
                     if (profile != null) {
                         database.userProfileDao().upsert(profile)
                     } else {
@@ -695,7 +890,9 @@ class BackupManager(
                         mediaFilesCount = restoredMediaCount,
                         todoCount = todos.size,
                         calendarEventCount = calendarEvents.size,
-                        bookmarkCount = bookmarks.size
+                        bookmarkCount = bookmarks.size,
+                        movieCount = movies.size,
+                        movieDiaryCount = movieDiary.size
                     )
                 )
             } catch (t: Throwable) {

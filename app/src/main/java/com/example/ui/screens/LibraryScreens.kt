@@ -11,6 +11,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -56,8 +58,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.collections.PlaceMediaDraft
 import com.example.data.content.ExploreCatalog
 import com.example.data.local.*
+import com.example.music.PersuariMusicController
+import com.example.music.rememberPersuariMusicController
 import kotlinx.coroutines.launch
 import com.example.ui.UniverseUiState
 import com.example.ui.components.*
@@ -100,7 +105,11 @@ fun LibraryScreen(
     onOpenSchoolHub: () -> Unit = {},
     onOpenCornellNotes: () -> Unit = {},
     onOpenLearningArchive: () -> Unit = {},
-    onOpenNotesDashboard: () -> Unit = {}
+    onOpenNotesDashboard: () -> Unit = {},
+    onOpenMovieDetail: (Long) -> Unit = {},
+    onOpenMovieEditor: () -> Unit = {},
+    onOpenWebClips: () -> Unit = {},
+    onOpenWebClipDetail: (Long) -> Unit = {}
 ) {
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -121,31 +130,34 @@ fun LibraryScreen(
 
     val categories = remember(
         state.curatedItems,
+        state.personalMovies.size,
         state.journals.size,
         state.articles.size,
         state.notes.size,
+        state.webClipNotes.size,
         state.todoTasks,
         state.webBookmarks.size,
         state.photos.size,
         state.videos.size,
-        state.sketches.size,
+        state.audioItems.size,
         state.collections.size,
         state.timelineEvents.size
     ) {
         listOf(
-            LibraryCategoryCard(LibrarySections.BOOKS, "Buku & Bacaan", "Daftar bacaan & catatan", state.curatedItems.count { it.kind == CuratedKinds.BOOK }, Icons.Outlined.MenuBook, ShelfGlassAmber, "Kurasi"),
+            LibraryCategoryCard(LibrarySections.BOOKS, "Rak Buku", "Daftar bacaan & catatan", state.curatedItems.count { it.kind == CuratedKinds.BOOK }, Icons.Outlined.MenuBook, ShelfGlassAmber, "Rak Utama"),
+            LibraryCategoryCard(LibrarySections.FILMS, "Rak Film", "Sinema & ulasan pribadi", state.personalMovies.size + state.curatedItems.count { it.kind == CuratedKinds.FILM }, Icons.Outlined.Movie, TerracottaDeep, "Rak Utama"),
+            LibraryCategoryCard(LibrarySections.PHOTOS, "Rak Foto", "Galeri kenangan visual", state.photos.size, Icons.Outlined.PhotoLibrary, InkSuccess, "Rak Utama"),
+            LibraryCategoryCard(LibrarySections.VIDEOS, "Rak Video", "Rekaman momen bergerak", state.videos.size, Icons.Outlined.VideoLibrary, SlateSea, "Rak Utama"),
+            LibraryCategoryCard(LibrarySections.WEB_CLIPS, "Catatan Penjelajahan Web", "Arsip teks blok dari browser", state.webClipNotes.size, Icons.Outlined.TravelExplore, ShelfGlassBlue, "Riset"),
             LibraryCategoryCard(LibrarySections.JOURNAL, "Jurnal", "Catatan harian & refleksi", state.journals.size, Icons.Outlined.Book, Terracotta, "Tulisan"),
             LibraryCategoryCard(LibrarySections.ARTICLES, "Artikel & Esai", "Tulisan panjang & gagasan", state.articles.size, Icons.Outlined.Article, SlateSea, "Tulisan"),
-            LibraryCategoryCard(LibrarySections.NOTES, "Catatan", "Fragmen ide & kutipan", state.notes.size, Icons.Outlined.StickyNote2, OchreAmber, "Tulisan"),
-            LibraryCategoryCard(LibrarySections.PRODUCTIVITY, "Tugas & Kalender", "To-do list & agenda harian", state.todoTasks.count { !it.isCompleted }, Icons.Outlined.EventNote, TerracottaDeep, "Riset"),
-            LibraryCategoryCard(LibrarySections.BOOKMARKS, "Markah Web", "Sumber pengetahuan internet", state.webBookmarks.size, Icons.Outlined.Public, SlateSea, "Riset"),
-            LibraryCategoryCard(LibrarySections.PHOTOS, "Arsip Foto", "Galeri kenangan visual", state.photos.size, Icons.Outlined.PhotoLibrary, InkSuccess, "Media"),
-            LibraryCategoryCard(LibrarySections.VIDEOS, "Arsip Video", "Rekaman momen bergerak", state.videos.size, Icons.Outlined.VideoLibrary, SlateSea, "Media"),
-            LibraryCategoryCard(LibrarySections.SKETCHBOOK, "Buku Sketsa", "Halaman gambar Paper Tools", state.sketches.size, Icons.Outlined.Brush, OchreAmber, "Media"),
+            LibraryCategoryCard(LibrarySections.NOTES, "Catatan Pribadi", "Fragmen ide & kutipan", state.notes.size, Icons.Outlined.StickyNote2, OchreAmber, "Tulisan"),
+            LibraryCategoryCard(LibrarySections.MUSIC, "Arsip Musik", "Lagu & sampul album kustom", state.audioItems.size, Icons.Outlined.MusicNote, Terracotta, "Media"),
             LibraryCategoryCard(LibrarySections.COLLECTIONS, "Koleksi", "Album kurasi pribadi", state.collections.size, Icons.Outlined.CollectionsBookmark, Terracotta, "Kurasi"),
-            LibraryCategoryCard(LibrarySections.FILMS, "Film", "Sinema & ulasan pribadi", state.curatedItems.count { it.kind == CuratedKinds.FILM }, Icons.Outlined.Movie, TerracottaDeep, "Kurasi"),
             LibraryCategoryCard(LibrarySections.PLACES, "Tempat", "Ruang & kota bermakna", state.curatedItems.count { it.kind == CuratedKinds.PLACE }, Icons.Outlined.Place, OchreAmber, "Kurasi"),
             LibraryCategoryCard(LibrarySections.INTERESTS, "Minat", "Topik yang menggerakkan", state.curatedItems.count { it.kind == CuratedKinds.INTEREST }, Icons.Outlined.Stars, Terracotta, "Kurasi"),
+            LibraryCategoryCard(LibrarySections.PRODUCTIVITY, "Tugas & Kalender", "To-do list & agenda harian", state.todoTasks.count { !it.isCompleted }, Icons.Outlined.EventNote, TerracottaDeep, "Riset"),
+            LibraryCategoryCard(LibrarySections.BOOKMARKS, "Markah Web", "Sumber pengetahuan internet", state.webBookmarks.size, Icons.Outlined.Public, SlateSea, "Riset"),
             LibraryCategoryCard(LibrarySections.TIMELINE, "Linimasa", "Kronologi peristiwa hidup", state.timelineEvents.size, Icons.Outlined.Timeline, SlateSea, "Kurasi"),
             LibraryCategoryCard(LibrarySections.JOURNEY, "Jejak Intelektual", "Pembelajaran & pemikiran", state.curatedItems.count { it.kind == CuratedKinds.JOURNEY }, Icons.Outlined.Psychology, InkSuccess, "Riset"),
             LibraryCategoryCard(LibrarySections.FUTURE_SELF, "Masa Depan", "Surat untuk diri di masa depan", state.curatedItems.count { it.kind == CuratedKinds.FUTURE_LETTER }, Icons.Outlined.MarkunreadMailbox, Terracotta, "Tulisan")
@@ -162,12 +174,14 @@ fun LibraryScreen(
 
     val shelves = remember(
         savedBooks,
+        state.personalMovies,
         state.articles,
         state.journals,
         state.notes,
+        state.webClipNotes,
         state.photos,
         state.videos,
-        state.sketches,
+        state.audioItems,
         state.collections,
         state.curatedItems,
         state.webBookmarks,
@@ -175,54 +189,181 @@ fun LibraryScreen(
         state.todoTasks
     ) {
         buildList {
-            if (savedBooks.isNotEmpty()) {
-                val groupedBooks = savedBooks.groupBy { book ->
-                    book.statusOrTag.substringBefore("•").trim().ifBlank { "Buku Pilihan" }
-                }
-                var paletteIdx = 0
-                groupedBooks.forEach { (shelfName, booksInShelf) ->
-                    val glass = glassPalette[paletteIdx % glassPalette.size]
-                    paletteIdx++
-                    val shelfCovers = booksInShelf.map { book ->
-                        val statusOnly = book.statusOrTag.substringAfter("•", "").trim()
-                        lateinit var itemUi: BookshelfItemUi
-                        itemUi = BookshelfItemUi(
-                            id = "book_${book.id}",
-                            title = book.title,
-                            subtitle = book.creatorOrSubtitle,
-                            badge = statusOnly.ifBlank { shelfName },
-                            imagePath = book.imagePath,
-                            accentHint = glass,
-                            onClick = { triggerBookOpen(itemUi, "user_${book.id}") }
-                        )
-                        itemUi
-                    } + BookshelfItemUi(
-                        id = "add_book_$shelfName",
-                        title = "Tambah Buku",
-                        subtitle = shelfName,
-                        isAddTile = true,
-                        onClick = { showAddBookSheet = true }
-                    )
-                    add(
-                        BookshelfRowUi(
-                            id = "shelf_books_$shelfName",
-                            title = shelfName,
-                            countLabel = "${booksInShelf.size} buku",
-                            glassColor = glass,
-                            items = shelfCovers,
-                            onHeaderClick = { onOpenSection(LibrarySections.BOOKS) }
-                        )
-                    )
-                }
-            }
+            // 1. Rak Buku (Topmost shelf — always index 0)
+            val bookItems = savedBooks.map { book ->
+                val statusOnly = book.statusOrTag.substringAfter("•", "").trim()
+                val shelfTag = book.statusOrTag.substringBefore("•").trim()
+                lateinit var itemUi: BookshelfItemUi
+                itemUi = BookshelfItemUi(
+                    id = "book_${book.id}",
+                    title = book.title,
+                    subtitle = book.creatorOrSubtitle.ifBlank { shelfTag },
+                    badge = statusOnly.ifBlank { "Buku" },
+                    imagePath = book.imagePath,
+                    accentHint = ShelfGlassAmber,
+                    onClick = { triggerBookOpen(itemUi, "user_${book.id}") }
+                )
+                itemUi
+            } + BookshelfItemUi(
+                id = "add_book_primary",
+                title = "Tambah Buku",
+                subtitle = "Rak Buku Pribadi",
+                isAddTile = true,
+                testTag = "shelf_add_book_tile",
+                onClick = { showAddBookSheet = true }
+            ) + BookshelfItemUi(
+                id = "dir_books_all",
+                title = "Semua Buku",
+                subtitle = "${savedBooks.size} tersimpan",
+                badge = "Katalog",
+                accentHint = ShelfGlassAmber,
+                testTag = "library_cat_books",
+                onClick = { onOpenSection(LibrarySections.BOOKS) }
+            )
+            add(
+                BookshelfRowUi(
+                    id = "shelf_books_top",
+                    title = "Rak Buku",
+                    countLabel = "${savedBooks.size} buku",
+                    glassColor = ShelfGlassAmber,
+                    items = bookItems,
+                    onHeaderClick = { onOpenSection(LibrarySections.BOOKS) }
+                )
+            )
 
-            // Literary & Philosophical Catalog Shelves (20 curated multi-chapter editions)
+            // 2. Rak Film / Movie (Second shelf — always index 1)
+            val legacyFilms = state.curatedItems.filter { it.kind == CuratedKinds.FILM }
+            val movieItems = state.personalMovies.map { movie ->
+                BookshelfItemUi(
+                    id = "pmov_${movie.id}",
+                    title = movie.title,
+                    subtitle = movie.directorOrCreator.ifBlank { movie.releaseYear.takeIf { it > 0 }?.toString() ?: "Film" },
+                    badge = if (movie.isWatched) "Ditonton" else "Watchlist",
+                    imagePath = movie.effectivePosterModel,
+                    accentHint = ShelfGlassRed,
+                    onClick = { onOpenMovieDetail(movie.id) }
+                )
+            } + legacyFilms.map { item ->
+                BookshelfItemUi(
+                    id = "cfilm_${item.id}",
+                    title = item.title,
+                    subtitle = item.creatorOrSubtitle.ifBlank { "Film" },
+                    badge = "Film",
+                    imagePath = item.imagePath,
+                    accentHint = ShelfGlassRed,
+                    onClick = { onOpenSection(LibrarySections.FILMS) }
+                )
+            } + BookshelfItemUi(
+                id = "add_movie_tile",
+                title = "Tambah Film",
+                subtitle = "Catat Sinema",
+                isAddTile = true,
+                testTag = "shelf_add_movie_tile",
+                onClick = onOpenMovieEditor
+            ) + BookshelfItemUi(
+                id = "dir_films_all",
+                title = "Katalog Film",
+                subtitle = "${state.personalMovies.size + legacyFilms.size} film",
+                badge = "Sinema",
+                accentHint = TerracottaDeep,
+                testTag = "library_cat_films",
+                onClick = { onOpenSection(LibrarySections.FILMS) }
+            )
+            add(
+                BookshelfRowUi(
+                    id = "shelf_movies_second",
+                    title = "Rak Film",
+                    countLabel = "${state.personalMovies.size + legacyFilms.size} film",
+                    glassColor = ShelfGlassRed,
+                    items = movieItems,
+                    onHeaderClick = { onOpenSection(LibrarySections.FILMS) }
+                )
+            )
+
+            // 3. Rak Foto (Third shelf — always index 2)
+            val photoShelfItems = state.photos.map { photo ->
+                BookshelfItemUi(
+                    id = "photo_${photo.id}",
+                    title = photo.title,
+                    subtitle = formatShortDate(photo.createdAt),
+                    badge = "Foto",
+                    imagePath = photo.filePath,
+                    accentHint = ShelfGlassSage,
+                    onClick = { onOpenMediaDetail(photo.id) }
+                )
+            } + BookshelfItemUi(
+                id = "add_photo_tile",
+                title = "Unggah Foto",
+                subtitle = "Arsip Foto",
+                isAddTile = true,
+                testTag = "shelf_add_photo_tile",
+                onClick = onOpenPhotoUpload
+            ) + BookshelfItemUi(
+                id = "dir_photos",
+                title = "Arsip Foto",
+                subtitle = "${state.photos.size} foto",
+                badge = "Galeri",
+                accentHint = ShelfGlassSage,
+                testTag = "library_cat_photos",
+                onClick = { onOpenSection(LibrarySections.PHOTOS) }
+            )
+            add(
+                BookshelfRowUi(
+                    id = "shelf_photos_third",
+                    title = "Rak Foto",
+                    countLabel = "${state.photos.size} foto",
+                    glassColor = ShelfGlassSage,
+                    items = photoShelfItems,
+                    onHeaderClick = { onOpenSection(LibrarySections.PHOTOS) }
+                )
+            )
+
+            // 4. Rak Video (Fourth shelf — always index 3, separate from Foto)
+            val videoShelfItems = state.videos.map { video ->
+                val preview = video.thumbnailPath.ifBlank { video.filePath }
+                BookshelfItemUi(
+                    id = "video_${video.id}",
+                    title = video.title,
+                    subtitle = formatShortDate(video.createdAt),
+                    badge = "Video",
+                    imagePath = preview,
+                    accentHint = ShelfGlassBlue,
+                    onClick = { onOpenMediaDetail(video.id) }
+                )
+            } + BookshelfItemUi(
+                id = "add_video_tile",
+                title = "Unggah Video",
+                subtitle = "Arsip Video",
+                isAddTile = true,
+                testTag = "shelf_add_video_tile",
+                onClick = onOpenVideoUpload
+            ) + BookshelfItemUi(
+                id = "dir_videos",
+                title = "Arsip Video",
+                subtitle = "${state.videos.size} video",
+                badge = "Memori",
+                accentHint = SlateSea,
+                testTag = "library_cat_videos",
+                onClick = { onOpenSection(LibrarySections.VIDEOS) }
+            )
+            add(
+                BookshelfRowUi(
+                    id = "shelf_videos_fourth",
+                    title = "Rak Video",
+                    countLabel = "${state.videos.size} video",
+                    glassColor = ShelfGlassBlue,
+                    items = videoShelfItems,
+                    onHeaderClick = { onOpenSection(LibrarySections.VIDEOS) }
+                )
+            )
+
+            // 5 & 6. Sastra Indonesia & Sastra Dunia (Expanded Classics + Deep Meaning)
             val literaryShelfConfigs = listOf(
-                Triple("Sastra Indonesia", ShelfGlassAmber, savedBooks.isEmpty()),
+                Triple("Sastra Indonesia", ShelfGlassAmber, false),
                 Triple("Sastra Dunia", ShelfGlassBlue, false),
                 Triple("Filsafat & Pemikiran", ShelfGlassIndigo, false)
             )
-            literaryShelfConfigs.forEach { (groupName, glassColor, includeAddTile) ->
+            literaryShelfConfigs.take(2).forEach { (groupName, glassColor, _) ->
                 val groupTopics = ExploreCatalog.literaryTopics.filter {
                     it.shelfGroup.equals(groupName, ignoreCase = true)
                 }
@@ -240,26 +381,13 @@ fun LibraryScreen(
                         )
                         itemUi
                     }
-                    val finalItems = if (includeAddTile) {
-                        listOf(
-                            BookshelfItemUi(
-                                id = "add_first_book",
-                                title = "Tambah Buku",
-                                subtitle = "Rak Pribadi",
-                                isAddTile = true,
-                                onClick = { showAddBookSheet = true }
-                            )
-                        ) + topicCovers
-                    } else {
-                        topicCovers
-                    }
                     add(
                         BookshelfRowUi(
                             id = "shelf_lit_${groupName.lowercase().replace(" ", "_")}",
                             title = groupName,
                             countLabel = "${groupTopics.size} karya",
                             glassColor = glassColor,
-                            items = finalItems,
+                            items = topicCovers,
                             onHeaderClick = {
                                 val firstTopic = groupTopics.firstOrNull()
                                 if (firstTopic != null) onOpenBook("topic_${firstTopic.id}")
@@ -269,7 +397,44 @@ fun LibraryScreen(
                 }
             }
 
-            // Shelf: Tulisan & Jurnal
+            // 7. Shelf: Catatan Penjelajahan Web (Isolated from Original Notes)
+            val webClipShelfItems = state.webClipNotes.map { clip ->
+                BookshelfItemUi(
+                    id = "wclip_${clip.id}",
+                    title = clip.title,
+                    subtitle = clip.subtitle.ifBlank { "Penjelajahan Web" },
+                    badge = "Web",
+                    imagePath = clip.coverImagePath,
+                    accentHint = ShelfGlassBlue,
+                    onClick = { onOpenWebClipDetail(clip.id) }
+                )
+            } + BookshelfItemUi(
+                id = "dir_web_clips",
+                title = "Arsip Penjelajahan",
+                subtitle = "${state.webClipNotes.size} catatan web",
+                badge = "Explore",
+                accentHint = ShelfGlassBlue,
+                testTag = "library_cat_web_clips",
+                onClick = onOpenWebClips
+            ) + BookshelfItemUi(
+                id = "open_browser_clip",
+                title = "Buka Browser",
+                subtitle = "Blok teks & simpan",
+                isAddTile = true,
+                onClick = { onOpenBrowser("") }
+            )
+            add(
+                BookshelfRowUi(
+                    id = "shelf_web_clips",
+                    title = "Catatan Penjelajahan Web",
+                    countLabel = "${state.webClipNotes.size} catatan",
+                    glassColor = ShelfGlassBlue,
+                    items = webClipShelfItems,
+                    onHeaderClick = onOpenWebClips
+                )
+            )
+
+            // 8. Shelf: Tulisan & Jurnal (Original Notes, Journals, Essays)
             val writingItems = buildList {
                 state.articles.forEach { a ->
                     add(
@@ -333,7 +498,7 @@ fun LibraryScreen(
                 add(
                     BookshelfItemUi(
                         id = "dir_notes",
-                        title = "Catatan & Ide",
+                        title = "Catatan Asli",
                         subtitle = "${state.notes.size} catatan",
                         badge = "Rak Catatan",
                         accentHint = OchreAmber,
@@ -376,8 +541,21 @@ fun LibraryScreen(
                 )
             )
 
-            // Shelf: Sinema, Musik & Koleksi
-            val curatedShelves = buildList {
+            // 9. Shelf: Arsip Musik & Koleksi (Music, Collections, Places, Interests — no Sketchbook)
+            val musicCollectionItems = buildList {
+                state.audioItems.forEach { a ->
+                    add(
+                        BookshelfItemUi(
+                            id = "aud_${a.id}",
+                            title = a.title,
+                            subtitle = a.description.ifBlank { formatShortDate(a.createdAt) },
+                            badge = "Musik",
+                            imagePath = a.thumbnailPath,
+                            accentHint = ShelfGlassPink,
+                            onClick = { onOpenSection(LibrarySections.MUSIC) }
+                        )
+                    )
+                }
                 state.collections.forEach { col ->
                     add(
                         BookshelfItemUi(
@@ -391,25 +569,30 @@ fun LibraryScreen(
                         )
                     )
                 }
-                state.curatedItems.filter {
-                    it.kind == CuratedKinds.FILM || it.kind == CuratedKinds.PLACE
-                }.forEach { item ->
-                    val targetSec = when (item.kind) {
-                        CuratedKinds.FILM -> LibrarySections.FILMS
-                        else -> LibrarySections.PLACES
-                    }
+                state.curatedItems.filter { it.kind == CuratedKinds.PLACE }.forEach { item ->
                     add(
                         BookshelfItemUi(
                             id = "cur_${item.id}",
                             title = item.title,
                             subtitle = item.creatorOrSubtitle,
-                            badge = item.kind,
+                            badge = "Tempat",
                             imagePath = item.imagePath,
                             accentHint = ShelfGlassPink,
-                            onClick = { onOpenSection(targetSec) }
+                            onClick = { onOpenSection(LibrarySections.PLACES) }
                         )
                     )
                 }
+                add(
+                    BookshelfItemUi(
+                        id = "dir_music",
+                        title = "Arsip Musik",
+                        subtitle = "${state.audioItems.size} lagu",
+                        badge = "Audio",
+                        accentHint = Terracotta,
+                        testTag = "library_cat_music",
+                        onClick = { onOpenSection(LibrarySections.MUSIC) }
+                    )
+                )
                 add(
                     BookshelfItemUi(
                         id = "dir_collections",
@@ -419,17 +602,6 @@ fun LibraryScreen(
                         accentHint = ShelfGlassPink,
                         testTag = "library_cat_collections",
                         onClick = { onOpenSection(LibrarySections.COLLECTIONS) }
-                    )
-                )
-                add(
-                    BookshelfItemUi(
-                        id = "dir_films",
-                        title = "Sinema & Film",
-                        subtitle = "${state.curatedItems.count { it.kind == CuratedKinds.FILM }} film",
-                        badge = "Sinema",
-                        accentHint = TerracottaDeep,
-                        testTag = "library_cat_films",
-                        onClick = { onOpenSection(LibrarySections.FILMS) }
                     )
                 )
                 add(
@@ -455,96 +627,56 @@ fun LibraryScreen(
                     )
                 )
             }
-            val curatedCount = state.collections.size + state.curatedItems.count {
-                it.kind in setOf(CuratedKinds.FILM, CuratedKinds.PLACE, CuratedKinds.INTEREST)
+            val musicColCount = state.audioItems.size + state.collections.size + state.curatedItems.count {
+                it.kind in setOf(CuratedKinds.PLACE, CuratedKinds.INTEREST)
             }
             add(
                 BookshelfRowUi(
                     id = "shelf_curation",
-                    title = "Sinema & Koleksi",
-                    countLabel = if (curatedCount > 0) "$curatedCount item" else "4 rak",
+                    title = "Arsip Musik & Koleksi",
+                    countLabel = if (musicColCount > 0) "$musicColCount item" else "4 rak",
                     glassColor = ShelfGlassPink,
-                    items = curatedShelves,
-                    onHeaderClick = { onOpenSection(LibrarySections.COLLECTIONS) }
+                    items = musicCollectionItems,
+                    onHeaderClick = { onOpenSection(LibrarySections.MUSIC) }
                 )
             )
 
-            // Shelf: Galeri Visual & Sketsa
-            val mediaItems = buildList {
-                (state.photos + state.videos).forEach { m ->
-                    val preview = if (m.type == MediaTypes.VIDEO && m.thumbnailPath.isNotBlank()) m.thumbnailPath else m.filePath
+            // 10. Filsafat & Pemikiran
+            literaryShelfConfigs.drop(2).forEach { (groupName, glassColor, _) ->
+                val groupTopics = ExploreCatalog.literaryTopics.filter {
+                    it.shelfGroup.equals(groupName, ignoreCase = true)
+                }
+                if (groupTopics.isNotEmpty()) {
+                    val topicCovers = groupTopics.map { topic ->
+                        lateinit var itemUi: BookshelfItemUi
+                        itemUi = BookshelfItemUi(
+                            id = "lit_${topic.id}",
+                            title = topic.title,
+                            subtitle = topic.author.ifBlank { topic.category },
+                            badge = topic.category,
+                            accentHint = glassColor,
+                            testTag = "shelf_book_${topic.id}",
+                            onClick = { triggerBookOpen(itemUi, "topic_${topic.id}") }
+                        )
+                        itemUi
+                    }
                     add(
-                        BookshelfItemUi(
-                            id = "med_${m.id}",
-                            title = m.title,
-                            subtitle = formatShortDate(m.createdAt),
-                            badge = if (m.type == MediaTypes.VIDEO) "Video" else "Foto",
-                            imagePath = preview,
-                            accentHint = ShelfGlassRed,
-                            onClick = { onOpenMediaDetail(m.id) }
+                        BookshelfRowUi(
+                            id = "shelf_lit_${groupName.lowercase().replace(" ", "_")}",
+                            title = groupName,
+                            countLabel = "${groupTopics.size} karya",
+                            glassColor = glassColor,
+                            items = topicCovers,
+                            onHeaderClick = {
+                                val firstTopic = groupTopics.firstOrNull()
+                                if (firstTopic != null) onOpenBook("topic_${firstTopic.id}")
+                            }
                         )
                     )
                 }
-                state.sketches.forEach { sk ->
-                    add(
-                        BookshelfItemUi(
-                            id = "sk_${sk.id}",
-                            title = sk.title,
-                            subtitle = formatShortDate(sk.createdAt),
-                            badge = "Sketsa",
-                            imagePath = sk.imagePath,
-                            accentHint = ShelfGlassRed,
-                            onClick = { onOpenSection(LibrarySections.SKETCHBOOK) }
-                        )
-                    )
-                }
-                add(
-                    BookshelfItemUi(
-                        id = "dir_photos",
-                        title = "Arsip Foto",
-                        subtitle = "${state.photos.size} foto",
-                        badge = "Galeri",
-                        accentHint = ShelfGlassRed,
-                        testTag = "library_cat_photos",
-                        onClick = { onOpenSection(LibrarySections.PHOTOS) }
-                    )
-                )
-                add(
-                    BookshelfItemUi(
-                        id = "dir_videos",
-                        title = "Arsip Video",
-                        subtitle = "${state.videos.size} video",
-                        badge = "Memori",
-                        accentHint = SlateSea,
-                        testTag = "library_cat_videos",
-                        onClick = { onOpenSection(LibrarySections.VIDEOS) }
-                    )
-                )
-                add(
-                    BookshelfItemUi(
-                        id = "dir_sketchbook",
-                        title = "Buku Sketsa",
-                        subtitle = "${state.sketches.size} halaman",
-                        badge = "Paper Tools",
-                        accentHint = OchreAmber,
-                        testTag = "library_cat_sketchbook",
-                        onClick = { onOpenSection(LibrarySections.SKETCHBOOK) }
-                    )
-                )
             }
-            val mediaCount = state.photos.size + state.videos.size + state.sketches.size
-            add(
-                BookshelfRowUi(
-                    id = "shelf_visual",
-                    title = "Galeri Visual & Sketsa",
-                    countLabel = if (mediaCount > 0) "$mediaCount karya" else "3 rak",
-                    glassColor = ShelfGlassRed,
-                    items = mediaItems,
-                    onHeaderClick = { onOpenSection(LibrarySections.PHOTOS) }
-                )
-            )
 
-            // Shelf: Riset, Tugas & Pengetahuan
+            // 11. Shelf: Riset, Tugas & Pengetahuan
             val researchItems = buildList {
                 state.webBookmarks.forEach { bm ->
                     add(
@@ -627,46 +759,6 @@ fun LibraryScreen(
                     onHeaderClick = { onOpenSection(LibrarySections.BOOKMARKS) }
                 )
             )
-
-            // Shelf: Sekolah & Arsip Belajar
-            add(
-                BookshelfRowUi(
-                    id = "shelf_school_learning",
-                    title = "Sekolah & Ruang Belajar",
-                    countLabel = "3 ruang",
-                    glassColor = ShelfGlassBlue,
-                    items = listOf(
-                        BookshelfItemUi(
-                            id = "school_hub_tile",
-                            title = "School Hub",
-                            subtitle = "Dasbor & Jadwal",
-                            badge = "Sekolah",
-                            accentHint = ShelfGlassBlue,
-                            testTag = "library_school_hub_tile",
-                            onClick = onOpenSchoolHub
-                        ),
-                        BookshelfItemUi(
-                            id = "cornell_notes_tile",
-                            title = "Catatan Cornell",
-                            subtitle = "Cue • Notes • Summary",
-                            badge = "Cornell",
-                            accentHint = ShelfGlassAmber,
-                            testTag = "library_cornell_tile",
-                            onClick = onOpenCornellNotes
-                        ),
-                        BookshelfItemUi(
-                            id = "smart_archive_tile",
-                            title = "Arsip Belajar",
-                            subtitle = "OCR Foto & PDF",
-                            badge = "Arsip",
-                            accentHint = ShelfGlassSage,
-                            testTag = "library_learning_archive_tile",
-                            onClick = onOpenLearningArchive
-                        )
-                    ),
-                    onHeaderClick = onOpenSchoolHub
-                )
-            )
         }
     }
 
@@ -692,7 +784,8 @@ fun LibraryScreen(
                 editingBook = null
                 selectedBookDetail = null
             },
-            onDismiss = { editingBook = null }
+            onDismiss = { editingBook = null },
+            onOpenBrowser = onOpenBrowser
         )
     }
 
@@ -725,13 +818,13 @@ fun LibraryScreen(
                     "NOTE" -> onOpenWritingEditor(WritingTypes.NOTE, 0L)
                     "PHOTO" -> onOpenPhotoUpload()
                     "VIDEO" -> onOpenVideoUpload()
-                    "SKETCH" -> onOpenSketchbook()
                     "COLLECTION" -> onOpenCollectionEditor(0L)
                     "PRODUCTIVITY" -> onOpenSection(LibrarySections.PRODUCTIVITY)
                     "BROWSER" -> onOpenBrowser("")
                 }
             },
-            onDismiss = { showAddBookSheet = false }
+            onDismiss = { showAddBookSheet = false },
+            onOpenBrowser = onOpenBrowser
         )
     }
 
@@ -789,28 +882,15 @@ fun LibraryScreen(
         }
     }
 
-    // Plaid textile background with adaptive theme scrim for clear legibility
+    // Theme-aware Blue Bookcase Wall ("Dinding Biru") so shelf placement stands out
     Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("library_screen")
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.bg_library_plaid),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        LibraryBlueWallBackdrop(
+            isDark = uColors.isDark,
             modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    if (uColors.isDark) {
-                        Color(0xB8111622)
-                    } else {
-                        Color(0x2EF5F7FA)
-                    }
-                )
         )
         Column(modifier = Modifier.fillMaxSize()) {
             // Centered Header: "My Favourite" + huge serif "LIBRARY"
@@ -910,8 +990,9 @@ fun LibraryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     modifier = Modifier
@@ -970,11 +1051,11 @@ fun LibraryScreen(
                 Surface(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable { onOpenSchoolHub() }
-                        .testTag("library_open_school_hub"),
+                        .clickable { onOpenWebClips() }
+                        .testTag("library_open_web_clips"),
                     shape = RoundedCornerShape(50),
-                    color = SlateSea,
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f))
+                    color = if (uColors.isDark) Color(0xFF1A3A63) else Color(0xFF1B4978),
+                    border = BorderStroke(0.8.dp, if (uColors.isDark) Color(0xFF4D88C4) else Color(0xFF6DA6DF))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -982,14 +1063,14 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.School,
-                            contentDescription = "School Hub",
-                            tint = Color.White,
+                            imageVector = Icons.Outlined.TravelExplore,
+                            contentDescription = "Catatan Penjelajahan Web",
+                            tint = Color(0xFF9AD0FF),
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Sekolah",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            text = "Catatan Web (${state.webClipNotes.size})",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = Color.White
                         )
                     }
@@ -1032,7 +1113,11 @@ fun LibraryScreen(
                     val plain = RichTextCodec.toPlainText(it.body).lowercase()
                     it.title.lowercase().contains(q) || plain.contains(q) || it.category.lowercase().contains(q)
                 }
-                val matchedMedia = (state.photos + state.videos).filter {
+                val matchedWebClips = state.webClipNotes.filter {
+                    val plain = RichTextCodec.toPlainText(it.body).lowercase()
+                    it.title.lowercase().contains(q) || plain.contains(q) || it.subtitle.lowercase().contains(q) || it.tags.lowercase().contains(q)
+                }
+                val matchedMedia = (state.photos + state.videos + state.audioItems).filter {
                     it.title.lowercase().contains(q) || it.description.lowercase().contains(q) || it.tags.lowercase().contains(q)
                 }
                 val matchedExplore = ExploreCatalog.allTopics.filter {
@@ -1044,7 +1129,7 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 100.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (matchedBooks.isEmpty() && matchedJournals.isEmpty() && matchedWritings.isEmpty() && matchedMedia.isEmpty() && matchedExplore.isEmpty()) {
+                    if (matchedBooks.isEmpty() && matchedJournals.isEmpty() && matchedWritings.isEmpty() && matchedWebClips.isEmpty() && matchedMedia.isEmpty() && matchedExplore.isEmpty()) {
                         item {
                             EmptyUniverseState(
                                 icon = Icons.Outlined.SearchOff,
@@ -1096,17 +1181,64 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        items(matchedMedia, key = { "m_${it.id}" }) { m ->
-                            EditorialCard(onClick = { onOpenMediaDetail(m.id) }) {
-                                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    LocalFileImage(
-                                        path = if (m.type == MediaTypes.VIDEO && m.thumbnailPath.isNotBlank()) m.thumbnailPath else m.filePath,
-                                        contentDescription = m.title,
-                                        modifier = Modifier.size(54.dp).clip(MaterialTheme.shapes.small)
+                        items(matchedWebClips, key = { "wc_${it.id}" }) { clip ->
+                            EditorialCard(onClick = { onOpenWebClipDetail(clip.id) }) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = "CATATAN WEB",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ShelfGlassBlue
                                     )
+                                    Text(clip.title, style = MaterialTheme.typography.headlineMedium, color = uColors.inkPrimary)
+                                    Text(
+                                        RichTextCodec.toPlainText(clip.body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = uColors.inkSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        items(matchedMedia, key = { "m_${it.id}" }) { m ->
+                            EditorialCard(
+                                onClick = {
+                                    if (m.type == MediaTypes.AUDIO) onOpenSection(LibrarySections.MUSIC)
+                                    else onOpenMediaDetail(m.id)
+                                }
+                            ) {
+                                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val previewPath = if ((m.type == MediaTypes.VIDEO || m.type == MediaTypes.AUDIO) && m.thumbnailPath.isNotBlank()) {
+                                        m.thumbnailPath
+                                    } else {
+                                        m.filePath
+                                    }
+                                    if (m.type == MediaTypes.AUDIO) {
+                                        MusicAlbumCoverVisual(
+                                            coverPath = previewPath,
+                                            title = m.title,
+                                            isPlaying = false,
+                                            modifier = Modifier.size(54.dp),
+                                            cornerRadius = 10
+                                        )
+                                    } else {
+                                        LocalFileImage(
+                                            path = previewPath,
+                                            contentDescription = m.title,
+                                            modifier = Modifier.size(54.dp).clip(MaterialTheme.shapes.small)
+                                        )
+                                    }
                                     Spacer(Modifier.width(12.dp))
                                     Column {
-                                        Text(if (m.type == MediaTypes.VIDEO) "VIDEO" else "FOTO", style = MaterialTheme.typography.labelSmall, color = uColors.primary)
+                                        Text(
+                                            text = when (m.type) {
+                                                MediaTypes.AUDIO -> "MUSIK"
+                                                MediaTypes.VIDEO -> "VIDEO"
+                                                else -> "FOTO"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = uColors.primary
+                                        )
                                         Text(m.title, style = MaterialTheme.typography.titleMedium, color = uColors.inkPrimary)
                                     }
                                 }
@@ -1158,7 +1290,7 @@ fun LibraryScreen(
             }
         }
 
-        // Bottom Studio Mist Fade + Floating Pill "Tambah Buku" Button
+        // Bottom Blue Wall Mist Fade + Floating Pill "Tambah Buku" Button
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1169,14 +1301,14 @@ fun LibraryScreen(
                         colors = if (uColors.isDark) {
                             listOf(
                                 Color.Transparent,
-                                Color(0xC8141A26),
-                                Color(0xF0141A26)
+                                Color(0xC80B192E),
+                                Color(0xF00B192E)
                             )
                         } else {
                             listOf(
                                 Color.Transparent,
-                                Color(0xC0DFE7F0),
-                                Color(0xE8D8E2EE)
+                                Color(0xC0BBD6EE),
+                                Color(0xE8AFCDE7)
                             )
                         }
                     )
@@ -1187,8 +1319,8 @@ fun LibraryScreen(
                 onClick = { showAddBookSheet = true },
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (uColors.isDark) uColors.primary else Color(0xFF141414),
-                    contentColor = if (uColors.isDark) MaterialTheme.colorScheme.onPrimary else Color.White
+                    containerColor = if (uColors.isDark) uColors.primary else Color(0xFF0E2C4D),
+                    contentColor = Color.White
                 ),
                 elevation = ButtonDefaults.buttonElevation(
                     defaultElevation = 8.dp,
@@ -1216,6 +1348,61 @@ fun LibraryScreen(
                     openingPreview = null
                     onOpenBook(bookKey)
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryBlueWallBackdrop(
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val topWall = if (isDark) Color(0xFF09172B) else Color(0xFFE3EEF8)
+        val midWall = if (isDark) Color(0xFF102542) else Color(0xFFC8DEF2)
+        val bottomWall = if (isDark) Color(0xFF0B1A30) else Color(0xFFB3CFE8)
+
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(topWall, midWall, bottomWall)
+            )
+        )
+
+        // Subtle overhead gallery light wash
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    if (isDark) Color(0x2E3F7CC2) else Color(0x66FFFFFF),
+                    Color.Transparent
+                ),
+                center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.08f),
+                radius = w * 0.9f
+            ),
+            radius = w * 0.9f,
+            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.08f)
+        )
+
+        // Vertical bookcase wall stiles & paneling lines
+        val panelCount = 5
+        val panelW = w / panelCount
+        val shadowLine = if (isDark) Color(0x38050D1A) else Color(0x33769EC4)
+        val highlightLine = if (isDark) Color(0x1465A2E0) else Color(0x4DFFFFFF)
+        for (i in 1 until panelCount) {
+            val x = panelW * i
+            drawLine(
+                color = shadowLine,
+                start = androidx.compose.ui.geometry.Offset(x, 0f),
+                end = androidx.compose.ui.geometry.Offset(x, h),
+                strokeWidth = 2f
+            )
+            drawLine(
+                color = highlightLine,
+                start = androidx.compose.ui.geometry.Offset(x + 2f, 0f),
+                end = androidx.compose.ui.geometry.Offset(x + 2f, h),
+                strokeWidth = 1.2f
             )
         }
     }
@@ -1291,8 +1478,8 @@ fun LibrarySectionScreen(
     onOpenArticleReader: (Long) -> Unit,
     onOpenCollectionEditor: (Long) -> Unit,
     onOpenCollectionDetail: (Long) -> Unit,
-    onOpenSketchbook: () -> Unit,
-    onDeleteSketch: (SketchEntity) -> Unit,
+    onOpenSketchbook: () -> Unit = {},
+    onDeleteSketch: (SketchEntity) -> Unit = {},
     onSaveTimelineEvent: (Long, String, String, Long, String, Uri?) -> Unit,
     onDeleteTimelineEvent: (TimelineEventEntity) -> Unit,
     onSaveCuratedItem: (Long, String, String, String, String, String, String, Long, Uri?, Boolean) -> Unit,
@@ -1310,9 +1497,37 @@ fun LibrarySectionScreen(
     onQuickSaveWriting: (id: Long, type: String, title: String, subtitle: String, body: String, category: String, isFavorite: Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onToggleMediaFavorite: (MediaItemEntity) -> Unit = {},
     onUpdateMediaMetadata: (MediaItemEntity, String, String, String, Long?, Boolean, String) -> Unit = { _, _, _, _, _, _, _ -> },
-    onDeleteMedia: (MediaItemEntity) -> Unit = {}
+    onDeleteMedia: (MediaItemEntity) -> Unit = {},
+    onUploadMusic: (
+        audioUri: Uri,
+        coverUri: Uri?,
+        title: String,
+        artistOrNotes: String,
+        tags: String,
+        collectionId: Long?,
+        isFavorite: Boolean,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, onDone -> onDone() },
+    onUpdateMusicCover: (MediaItemEntity, Uri, (Result<Unit>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(Unit)) },
+    onReplaceMusicAudio: (MediaItemEntity, Uri, (Result<Unit>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(Unit)) },
+    externalMusicController: PersuariMusicController? = null,
+    onRequestPlayMusic: ((MediaItemEntity, List<MediaItemEntity>) -> Unit)? = null,
+    onOpenBook: (String) -> Unit = {},
+    onImportPdfBook: (Uri, String) -> Unit = { _, _ -> },
+    onSavePlaceMemory: (
+        id: Long,
+        title: String,
+        cityOrRegion: String,
+        meaningNotes: String,
+        moodOrTag: String,
+        visitDateMillis: Long,
+        mediaDrafts: List<PlaceMediaDraft>,
+        isFavorite: Boolean,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, onDone -> onDone() }
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     val uColors = LocalUniverseColors.current
 
     if (section == LibrarySections.JOURNAL ||
@@ -1337,33 +1552,113 @@ fun LibrarySectionScreen(
         return
     }
 
+    if (section == LibrarySections.BOOKS) {
+        KindleBooksSectionScreen(
+            state = state,
+            onOpenBook = onOpenBook,
+            onSaveCuratedBook = { id, title, author, notes, url, statusTag, coverUri, isFav ->
+                onSaveCuratedItem(id, CuratedKinds.BOOK, title, author, notes, url, statusTag, 0L, coverUri, isFav)
+            },
+            onImportPdfBook = onImportPdfBook,
+            onToggleFavorite = onToggleCuratedFavorite,
+            onDeleteBook = onDeleteCuratedItem,
+            onBack = onBack
+        )
+        return
+    }
+
+    if (section == LibrarySections.PLACES) {
+        FavoritePlacesScreen(
+            state = state,
+            onSavePlaceMemory = onSavePlaceMemory,
+            onToggleFavorite = onToggleCuratedFavorite,
+            onDeletePlace = onDeleteCuratedItem,
+            onBack = onBack
+        )
+        return
+    }
+
     var filterFavoritesOnly by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var showGridMode by remember(section) { mutableStateOf(section == LibrarySections.PHOTOS) }
     var photoOrientationFilter by remember(section) { mutableIntStateOf(0) } // 0=Semua, 1=Landscape, 2=Portrait
     var editingMediaItem by remember { mutableStateOf<MediaItemEntity?>(null) }
     var pendingDeleteMediaItem by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var showMusicUploadSheet by remember { mutableStateOf(false) }
+    var coverUpdateTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var audioReplaceTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
     var showCuratedEditor by remember { mutableStateOf(false) }
     var editingCurated by remember { mutableStateOf<CuratedItemEntity?>(null) }
     var showTimelineEditor by remember { mutableStateOf(false) }
     var editingTimeline by remember { mutableStateOf<TimelineEventEntity?>(null) }
-    var pendingDeleteSketch by remember { mutableStateOf<SketchEntity?>(null) }
     var pendingDeleteTimeline by remember { mutableStateOf<TimelineEventEntity?>(null) }
     var pendingDeleteCurated by remember { mutableStateOf<CuratedItemEntity?>(null) }
 
+    val musicController = externalMusicController ?: rememberPersuariMusicController(
+        context = context,
+        autoConnect = section == LibrarySections.MUSIC
+    )
+    LaunchedEffect(state.audioItems) {
+        musicController.syncAvailableTracks(state.audioItems)
+    }
     val sectionMeta = remember(section) { sectionTitleAndKind(section) }
 
-    if (pendingDeleteSketch != null) {
-        ConfirmDeleteDialog(
-            title = "Hapus Sketsa?",
-            message = "Sketsa “${pendingDeleteSketch!!.title}” akan dihapus permanen.",
-            onConfirm = {
-                onDeleteSketch(pendingDeleteSketch!!)
-                pendingDeleteSketch = null
-            },
-            onDismiss = { pendingDeleteSketch = null }
+    val musicCoverUpdatePicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
+            val target = coverUpdateTarget
+            coverUpdateTarget = null
+            if (target != null) {
+                onUpdateMusicCover(target, uri) { result ->
+                    result.onFailure { err ->
+                        android.widget.Toast.makeText(
+                            context,
+                            "Gagal memperbarui sampul: ${SafeImageProcessor.describeError(err)}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        },
+        onError = { msg ->
+            coverUpdateTarget = null
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    )
+
+    val musicAudioReplacePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = audioReplaceTarget
+        audioReplaceTarget = null
+        if (uri != null && target != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onReplaceMusicAudio(target, uri) { result ->
+                result.onFailure { err ->
+                    android.widget.Toast.makeText(
+                        context,
+                        "Gagal mengganti berkas audio: ${err.localizedMessage ?: "error"}",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    if (showMusicUploadSheet) {
+        MusicUploadBottomSheet(
+            collections = state.collections,
+            isBusy = state.isBusy,
+            onSaveTrack = onUploadMusic,
+            onDismiss = { showMusicUploadSheet = false },
+            onOpenBrowser = onOpenBrowser
         )
     }
+
     if (pendingDeleteTimeline != null) {
         ConfirmDeleteDialog(
             title = "Hapus Momen Linimasa?",
@@ -1414,16 +1709,24 @@ fun LibrarySectionScreen(
             onDismiss = {
                 showCuratedEditor = false
                 editingCurated = null
-            }
+            },
+            onOpenBrowser = onOpenBrowser
         )
     }
 
     if (pendingDeleteMediaItem != null) {
         val target = pendingDeleteMediaItem!!
         ConfirmDeleteDialog(
-            title = "Hapus Media?",
+            title = when (target.type) {
+                MediaTypes.AUDIO -> "Hapus Musik?"
+                MediaTypes.VIDEO -> "Hapus Video?"
+                else -> "Hapus Foto?"
+            },
             message = "Berkas “${target.title}” akan dihapus dari arsip dan penyimpanan internal perangkat.",
             onConfirm = {
+                if (target.id == musicController.playingTrackId) {
+                    musicController.stop()
+                }
                 pendingDeleteMediaItem = null
                 onDeleteMedia(target)
             },
@@ -1438,7 +1741,10 @@ fun LibrarySectionScreen(
         var editTags by remember(target.id) { mutableStateOf(target.tags) }
         var editCollectionId by remember(target.id) { mutableStateOf(target.collectionId) }
         var editOrientation by remember(target.id) {
-            mutableStateOf(resolvePhotoOrientationTag(target))
+            mutableStateOf(
+                if (target.type == MediaTypes.PHOTO) resolvePhotoOrientationTag(target)
+                else PhotoOrientations.AUTO
+            )
         }
 
         AlertDialog(
@@ -1446,7 +1752,13 @@ fun LibrarySectionScreen(
             containerColor = uColors.cardSurfaceSolid,
             titleContentColor = uColors.inkPrimary,
             title = {
-                Text(if (target.type == MediaTypes.VIDEO) "Sunting Detail Video" else "Sunting Detail Foto")
+                Text(
+                    when (target.type) {
+                        MediaTypes.AUDIO -> "Sunting Detail Musik"
+                        MediaTypes.VIDEO -> "Sunting Detail Video"
+                        else -> "Sunting Detail Foto"
+                    }
+                )
             },
             text = {
                 Column(
@@ -1463,7 +1775,7 @@ fun LibrarySectionScreen(
                     OutlinedTextField(
                         value = editDesc,
                         onValueChange = { editDesc = it },
-                        label = { Text("Deskripsi") },
+                        label = { Text(if (target.type == MediaTypes.AUDIO) "Artis / Catatan" else "Deskripsi") },
                         minLines = 2,
                         colors = universeTextFieldColors()
                     )
@@ -1474,11 +1786,83 @@ fun LibrarySectionScreen(
                         singleLine = true,
                         colors = universeTextFieldColors()
                     )
-                    if (target.type != MediaTypes.VIDEO) {
+                    if (target.type == MediaTypes.PHOTO) {
                         PhotoOrientationSelector(
                             selectedOrientation = editOrientation,
                             helperText = "Pilih kelompok tata letak foto.",
                             onSelect = { editOrientation = it }
+                        )
+                    }
+                    if (target.type == MediaTypes.AUDIO) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    editingMediaItem = null
+                                    coverUpdateTarget = target
+                                    musicCoverUpdatePicker.launchGallery()
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("edit_dialog_update_cover_button")
+                            ) {
+                                Text("Ganti Sampul", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    editingMediaItem = null
+                                    audioReplaceTarget = target
+                                    runCatching {
+                                        musicAudioReplacePicker.launch(arrayOf("audio/*"))
+                                    }.onFailure { err ->
+                                        audioReplaceTarget = null
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Gagal membuka pemilih audio: ${err.localizedMessage ?: "error"}",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("edit_dialog_replace_audio_button")
+                            ) {
+                                Text("Ganti Audio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            editingMediaItem = null
+                            pendingDeleteMediaItem = target
+                        },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.8.dp, Color(0xFFFF8A8A).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("edit_dialog_delete_media_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFF8A8A),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = when (target.type) {
+                                MediaTypes.AUDIO -> "Hapus Musik"
+                                MediaTypes.VIDEO -> "Hapus Video"
+                                else -> "Hapus Foto"
+                            },
+                            color = Color(0xFFFF8A8A)
                         )
                     }
                 }
@@ -1493,7 +1877,7 @@ fun LibrarySectionScreen(
                             editTags,
                             editCollectionId,
                             target.isFavorite,
-                            if (target.type == MediaTypes.VIDEO) PhotoOrientations.AUTO else editOrientation
+                            if (target.type == MediaTypes.PHOTO) editOrientation else PhotoOrientations.AUTO
                         )
                         editingMediaItem = null
                     },
@@ -1511,7 +1895,7 @@ fun LibrarySectionScreen(
         )
     }
 
-    // Launch immersive 3D Flipbook directly when opening Photo or Video archive!
+    // Launch immersive 3D Flipbook directly when opening Video archive or switching Photo archive to Flipbook mode
     if ((section == LibrarySections.PHOTOS || section == LibrarySections.VIDEOS) && !showGridMode) {
         val archiveItems = if (section == LibrarySections.PHOTOS) state.photos else state.videos
         if (archiveItems.isNotEmpty()) {
@@ -1533,7 +1917,48 @@ fun LibrarySectionScreen(
         }
     }
 
-    val bg = if (section == LibrarySections.SKETCHBOOK && !uColors.isDark) PaperShelfStone else uColors.bg
+    // Render dedicated stacked vinyl-crate deck UI for Music Archive
+    if (section == LibrarySections.MUSIC) {
+        VinylCrateMusicScreen(
+            tracks = state.audioItems,
+            collections = state.collections,
+            controller = musicController,
+            filterFavoritesOnly = filterFavoritesOnly,
+            onToggleFavoritesFilter = { filterFavoritesOnly = !filterFavoritesOnly },
+            onPlayOrToggleTrack = { item, queue ->
+                if (onRequestPlayMusic != null) {
+                    onRequestPlayMusic(item, queue)
+                } else {
+                    musicController.playOrToggle(item, queue)
+                }
+            },
+            onAddTrackClick = { showMusicUploadSheet = true },
+            onUpdateCover = { target ->
+                coverUpdateTarget = target
+                musicCoverUpdatePicker.launchGallery()
+            },
+            onReplaceAudio = { target ->
+                audioReplaceTarget = target
+                runCatching {
+                    musicAudioReplacePicker.launch(arrayOf("audio/*"))
+                }.onFailure { err ->
+                    audioReplaceTarget = null
+                    android.widget.Toast.makeText(
+                        context,
+                        "Gagal membuka pemilih audio: ${err.localizedMessage ?: "error"}",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            },
+            onEditTrack = { target -> editingMediaItem = target },
+            onToggleFavorite = onToggleMediaFavorite,
+            onDeleteTrack = { target -> pendingDeleteMediaItem = target },
+            onBack = onBack
+        )
+        return
+    }
+
+    val bg = uColors.bg
 
     UniverseBackdrop(backgroundColor = bg) {
         Scaffold(
@@ -1541,7 +1966,7 @@ fun LibrarySectionScreen(
             topBar = {
                 EditorialTopBar(
                     title = sectionMeta.title,
-                    subtitle = if (section == LibrarySections.SKETCHBOOK) "${state.sketches.size} halaman" else "Pustaka Pribadi",
+                    subtitle = "Pustaka Pribadi",
                     onBack = onBack,
                     actions = {
                         if (section == LibrarySections.PHOTOS || section == LibrarySections.VIDEOS) {
@@ -1563,17 +1988,18 @@ fun LibrarySectionScreen(
                     }
                 )
             },
+            bottomBar = {},
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = {
                         when (section) {
                             LibrarySections.PHOTOS -> onOpenPhotoUpload()
                             LibrarySections.VIDEOS -> onOpenVideoUpload()
+                            LibrarySections.MUSIC -> showMusicUploadSheet = true
                             LibrarySections.JOURNAL -> onOpenJournalEditor(0L)
                             LibrarySections.ARTICLES -> onOpenWritingEditor(WritingTypes.ARTICLE, 0L)
                             LibrarySections.NOTES -> onOpenWritingEditor(WritingTypes.NOTE, 0L)
                             LibrarySections.COLLECTIONS -> onOpenCollectionEditor(0L)
-                            LibrarySections.SKETCHBOOK -> onOpenSketchbook()
                             LibrarySections.TIMELINE -> {
                                 editingTimeline = null
                                 showTimelineEditor = true
@@ -1586,7 +2012,7 @@ fun LibrarySectionScreen(
                         }
                     },
                     shape = CircleShape,
-                    containerColor = if (section == LibrarySections.SKETCHBOOK) SketchTrayDark else uColors.primary,
+                    containerColor = uColors.primary,
                     contentColor = Color.White,
                     modifier = Modifier.testTag("section_add_fab")
                 ) {
@@ -1845,6 +2271,159 @@ fun LibrarySectionScreen(
                         }
                     }
 
+                    LibrarySections.MUSIC -> {
+                        val list = state.audioItems.filter {
+                            (!filterFavoritesOnly || it.isFavorite) &&
+                                (q.isBlank() || it.title.lowercase().contains(q) || it.description.lowercase().contains(q) || it.tags.lowercase().contains(q))
+                        }
+                        if (list.isEmpty()) {
+                            EmptyUniverseState(
+                                icon = Icons.Outlined.MusicNote,
+                                title = "Belum ada arsip musik",
+                                description = "Ketuk tombol + untuk mengunggah lagu atau rekaman beserta sampul album kustom.",
+                                actionText = "Tambah Musik",
+                                onAction = { showMusicUploadSheet = true }
+                            )
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.testTag("music_archive_list")
+                            ) {
+                                items(list, key = { it.id }) { item ->
+                                    val isThisPlaying = musicController.playingTrackId == item.id && musicController.isPlaying
+                                    EditorialCard(
+                                        modifier = Modifier.testTag("music_card_${item.id}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                MusicAlbumCoverVisual(
+                                                    coverPath = item.thumbnailPath,
+                                                    title = item.title,
+                                                    isPlaying = isThisPlaying,
+                                                    modifier = Modifier.size(64.dp),
+                                                    cornerRadius = 12
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = item.title,
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = uColors.inkPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = item.description.ifBlank { "Arsip Musik Pribadi" },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = uColors.inkSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (item.tags.isNotBlank()) {
+                                                        Text(
+                                                            text = "#${item.tags}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = uColors.primary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = uColors.primary,
+                                                    modifier = Modifier.size(44.dp)
+                                                ) {
+                                                    IconButton(
+                                                        onClick = { musicController.playOrToggle(item) },
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .testTag("music_play_button_${item.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isThisPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                            contentDescription = if (isThisPlaying) "Jeda" else "Putar",
+                                                            tint = MaterialTheme.colorScheme.onPrimary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        coverUpdateTarget = item
+                                                        musicCoverUpdatePicker.launchGallery()
+                                                    },
+                                                    shape = RoundedCornerShape(50),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(Icons.Outlined.Image, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Ubah Sampul", fontSize = 12.sp)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        audioReplaceTarget = item
+                                                        runCatching {
+                                                            musicAudioReplacePicker.launch(arrayOf("audio/*"))
+                                                        }.onFailure { err ->
+                                                            audioReplaceTarget = null
+                                                            android.widget.Toast.makeText(
+                                                                context,
+                                                                "Gagal membuka pemilih audio: ${err.localizedMessage ?: "error"}",
+                                                                android.widget.Toast.LENGTH_LONG
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(50),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(Icons.Outlined.AudioFile, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Ganti Audio", fontSize = 12.sp)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { editingMediaItem = item },
+                                                    shape = RoundedCornerShape(50),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Sunting", fontSize = 12.sp)
+                                                }
+                                                IconButton(onClick = { onToggleMediaFavorite(item) }) {
+                                                    Icon(
+                                                        imageVector = if (item.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                                        contentDescription = "Favorit",
+                                                        tint = if (item.isFavorite) Color(0xFFFF7A7A) else uColors.inkMuted
+                                                    )
+                                                }
+                                                IconButton(onClick = { pendingDeleteMediaItem = item }) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.DeleteOutline,
+                                                        contentDescription = "Hapus musik",
+                                                        tint = uColors.error
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     LibrarySections.JOURNAL -> {
                         val list = state.journals.filter {
                             (!filterFavoritesOnly || it.isFavorite) &&
@@ -1997,133 +2576,6 @@ fun LibrarySectionScreen(
                                                 }
                                             }
                                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = uColors.inkMuted)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    LibrarySections.SKETCHBOOK -> {
-                        val list = state.sketches.filter {
-                            (!filterFavoritesOnly || it.isFavorite) &&
-                                (q.isBlank() || it.title.lowercase().contains(q) || it.note.lowercase().contains(q))
-                        }
-                        if (list.isEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                // Reference 4 tactile notebook covers shelf
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(170.dp)
-                                        .padding(horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(0.8f)
-                                            .fillMaxHeight(0.85f)
-                                            .shadow(4.dp, RoundedCornerShape(8.dp))
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFF284B73))
-                                            .clickable { onOpenSketchbook() }
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1.2f)
-                                            .fillMaxHeight()
-                                            .shadow(8.dp, RoundedCornerShape(10.dp))
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFFF2BC2B))
-                                            .clickable { onOpenSketchbook() },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(Icons.Outlined.Brush, contentDescription = null, tint = InkCharcoal, modifier = Modifier.size(28.dp))
-                                            Spacer(Modifier.height(6.dp))
-                                            Text("Mulai Sketsa", style = MaterialTheme.typography.labelLarge, color = InkCharcoal)
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(0.8f)
-                                            .fillMaxHeight(0.85f)
-                                            .shadow(4.dp, RoundedCornerShape(8.dp))
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFFD64B34))
-                                            .clickable { onOpenSketchbook() }
-                                    )
-                                }
-                                EmptyUniverseState(
-                                    icon = Icons.Outlined.Brush,
-                                    title = "Buku sketsa masih kosong",
-                                    description = "Buka kanvas kertas Paper Tools untuk menggambar dengan pensil, kuas, dan spidol.",
-                                    actionText = "Buka Kanvas Kertas",
-                                    onAction = onOpenSketchbook
-                                )
-                            }
-                        } else {
-                            // Reference 4 Paper Tools stacked rounded white pages
-                            LazyColumn(
-                                contentPadding = PaddingValues(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                items(list, key = { it.id }) { sketch ->
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .shadow(3.dp, RoundedCornerShape(16.dp)),
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = SketchPaperWhite,
-                                        border = BorderStroke(1.dp, HairlineBorder)
-                                    ) {
-                                        Column {
-                                            Box {
-                                                LocalFileImage(
-                                                    path = sketch.imagePath,
-                                                    contentDescription = sketch.title,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(190.dp)
-                                                )
-                                                IconButton(
-                                                    onClick = { pendingDeleteSketch = sketch },
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(8.dp)
-                                                        .size(36.dp)
-                                                        .clip(CircleShape)
-                                                        .background(PaperCardSurface.copy(alpha = 0.9f))
-                                                ) {
-                                                    Icon(Icons.Outlined.Delete, contentDescription = "Hapus sketsa", tint = InkError, modifier = Modifier.size(18.dp))
-                                                }
-                                            }
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(sketch.title, style = MaterialTheme.typography.titleMedium, color = InkCharcoal)
-                                                    if (sketch.note.isNotBlank()) {
-                                                        Text(sketch.note, style = MaterialTheme.typography.bodySmall, color = InkSecondary)
-                                                    }
-                                                }
-                                                Text(
-                                                    text = formatShortDate(sketch.createdAt),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = InkMuted
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -2413,12 +2865,16 @@ private fun TimelineEditorDialog(
     var description by remember { mutableStateOf(existing?.description ?: "") }
     var category by remember { mutableStateOf(existing?.category ?: "") }
     var dateMillis by remember { mutableLongStateOf(existing?.eventDateMillis ?: System.currentTimeMillis()) }
-    var imageUri by remember { mutableStateOf<Uri?>(null) }
+    val dialogContext = LocalContext.current
+    var imageUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) imageUri = uri
-    }
+    val picker = rememberSafeImagePicker(
+        onImagePicked = { uri -> imageUri = uri },
+        onError = { msg ->
+            android.widget.Toast.makeText(dialogContext, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    )
 
     val uColors = LocalUniverseColors.current
     if (showDatePicker) {
@@ -2438,59 +2894,108 @@ private fun TimelineEditorDialog(
         ) { DatePicker(state = state, colors = universeDatePickerColors(uColors)) }
     }
 
-    AlertDialog(
+    val palette = com.example.ui.collections.rememberOceanPalette()
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = uColors.cardSurfaceSolid,
-        titleContentColor = uColors.inkPrimary,
-        textContentColor = uColors.inkSecondary,
-        title = { Text(if (existing == null) "Momen Linimasa" else "Sunting Momen") },
-        text = {
+        containerColor = palette.bgBottom,
+        contentColor = palette.textPrimary,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            StudioFloatingTopBar(
+                title = if (existing == null) "Momen Baru" else "Sunting Momen",
+                subtitle = "Catat bab dalam linimasamu",
+                backIcon = Icons.Outlined.Close,
+                useStatusBarPadding = false,
+                onBack = onDismiss,
+                saveLabel = "Simpan",
+                saveEnabled = title.isNotBlank(),
+                onSave = { onSave(existing?.id ?: 0L, title, description, dateMillis, category, imageUri) }
+            )
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                OutlinedButton(onClick = { showDatePicker = true }) {
-                    Text("Tanggal: ${formatFullDate(dateMillis)}", color = uColors.primary)
+                StudioHeroStageCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { picker.launchGallery() }
+                        ) {
+                            when {
+                                imageUri != null -> {
+                                    BoundedAsyncImage(
+                                        model = imageUri,
+                                        contentDescription = "Foto momen",
+                                        contentScale = ContentScale.Crop,
+                                        maxDecodePx = 720,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    StudioReplacePill(
+                                        label = "Ganti foto",
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(10.dp)
+                                    )
+                                }
+                                else -> StudioArtworkPlaceholder(
+                                    icon = Icons.Outlined.AddPhotoAlternate,
+                                    label = "Lampirkan Foto Momen",
+                                    hint = "Opsional",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        StudioHeroTitleField(
+                            overline = "Peristiwa",
+                            value = title,
+                            placeholder = "Judul momen ini...",
+                            onValueChange = { title = it }
+                        )
+                        HorizontalDivider(
+                            color = palette.border.copy(alpha = 0.65f),
+                            thickness = 0.8.dp
+                        )
+                        StudioHeroSubtitleField(
+                            value = category,
+                            placeholder = "Bab / kategori (mis. Kuliah, Perjalanan)",
+                            onValueChange = { category = it },
+                            icon = Icons.Outlined.BookmarkBorder
+                        )
+                    }
                 }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Judul Peristiwa") },
-                    colors = universeTextFieldColors()
+
+                StudioShortcutPill(
+                    label = "Tanggal: ${formatFullDate(dateMillis)}",
+                    icon = Icons.Outlined.Event,
+                    emphasized = true,
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text("Bab / Kategori") },
-                    colors = universeTextFieldColors()
-                )
-                OutlinedTextField(
+
+                StudioReflectionCard(
+                    heading = "Cerita Momen",
                     value = description,
+                    placeholder = "Kenapa hari ini terasa penting untuk dikenang?",
                     onValueChange = { description = it },
-                    label = { Text("Cerita") },
-                    minLines = 3,
-                    colors = universeTextFieldColors()
+                    minTextHeightDp = 96
                 )
-                OutlinedButton(onClick = {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    Text(if (imageUri != null) "Foto dipilih ✓" else "Lampirkan Foto (Opsional)", color = uColors.primary)
-                }
+
+                Spacer(Modifier.height(16.dp))
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(existing?.id ?: 0L, title, description, dateMillis, category, imageUri) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = uColors.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) { Text("Simpan") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = uColors.inkSecondary) }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2499,7 +3004,8 @@ internal fun CuratedItemEditorDialog(
     kind: String,
     existing: CuratedItemEntity?,
     onSave: (Long, String, String, String, String, String, Long, Uri?, Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenBrowser: (String) -> Unit = {}
 ) {
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var creator by remember { mutableStateOf(existing?.creatorOrSubtitle ?: "") }
@@ -2507,7 +3013,7 @@ internal fun CuratedItemEditorDialog(
     var url by remember { mutableStateOf(existing?.externalUrl ?: "") }
     var tag by remember { mutableStateOf(existing?.statusOrTag ?: "") }
     var unlockDate by remember { mutableLongStateOf(existing?.unlockDateMillis ?: (System.currentTimeMillis() + 365L * 86_400_000L)) }
-    var imageUri by remember { mutableStateOf<Uri?>(null) }
+    var imageUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     var isFav by remember { mutableStateOf(existing?.isFavorite ?: false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -2536,9 +3042,12 @@ internal fun CuratedItemEditorDialog(
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) imageUri = uri
-    }
+    val picker = rememberSafeImagePicker(
+        onImagePicked = { uri -> imageUri = uri },
+        onError = { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    )
 
     val uColors = LocalUniverseColors.current
     if (showDatePicker) {
@@ -2567,72 +3076,48 @@ internal fun CuratedItemEditorDialog(
         else -> "Subjudul"
     }
 
-    AlertDialog(
+    val palette = com.example.ui.collections.rememberOceanPalette()
+    val hasArtworkPicker = kind == CuratedKinds.BOOK || kind == CuratedKinds.FILM || kind == CuratedKinds.PLACE
+    val suggestedLabels = remember(kind) {
+        when (kind) {
+            CuratedKinds.BOOK -> listOf("Sedang Dibaca", "Ingin Dibaca", "Selesai", "Favorit")
+            CuratedKinds.FILM -> listOf("Ditonton", "Watchlist", "Favorit", "Rewatch")
+            CuratedKinds.PLACE -> listOf("Pernah Dikunjungi", "Impian", "Tenang", "Favorit")
+            CuratedKinds.JOURNEY -> listOf("Sedang Dipelajari", "Insight", "Selesai", "Referensi")
+            CuratedKinds.FUTURE_LETTER -> listOf("Harapan", "Refleksi", "Janji", "Kabar Baik")
+            else -> listOf("Favorit", "Inspirasi", "Arsip")
+        }
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = uColors.cardSurfaceSolid,
-        titleContentColor = uColors.inkPrimary,
-        title = { Text(if (existing == null) "Tambah Item" else "Sunting Item") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Judul") },
-                    colors = universeTextFieldColors()
-                )
-                OutlinedTextField(
-                    value = creator,
-                    onValueChange = { creator = it },
-                    label = { Text(creatorLabel) },
-                    colors = universeTextFieldColors()
-                )
-                OutlinedTextField(
-                    value = tag,
-                    onValueChange = { tag = it },
-                    label = { Text("Status / Label") },
-                    colors = universeTextFieldColors()
-                )
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text(if (kind == CuratedKinds.FUTURE_LETTER) "Isi Surat" else "Catatan Pribadi") },
-                    minLines = 3,
-                    colors = universeTextFieldColors()
-                )
-                if (kind == CuratedKinds.FUTURE_LETTER) {
-                    OutlinedButton(onClick = { showDatePicker = true }) {
-                        Text("Tanggal Dibuka: ${formatFullDate(unlockDate)}", color = uColors.primary)
+        containerColor = palette.bgBottom,
+        contentColor = palette.textPrimary,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            StudioFloatingTopBar(
+                title = if (existing == null) {
+                    when (kind) {
+                        CuratedKinds.BOOK -> "Buku Baru"
+                        CuratedKinds.FILM -> "Film Baru"
+                        CuratedKinds.PLACE -> "Tempat Baru"
+                        CuratedKinds.FUTURE_LETTER -> "Surat Masa Depan"
+                        else -> "Catatan Baru"
                     }
-                }
-                if (kind == CuratedKinds.BOOK) {
-                    OutlinedButton(onClick = {
-                        pdfPicker.launch(arrayOf("application/pdf"))
-                    }) {
-                        Text(if (url.isNotBlank() && url.endsWith(".pdf", ignoreCase = true)) "Berkas PDF Dipilih ✓" else "Impor Berkas PDF (Kindle Reader)", color = uColors.primary)
-                    }
-                }
-                if (kind == CuratedKinds.BOOK || kind == CuratedKinds.FILM || kind == CuratedKinds.PLACE) {
-                    OutlinedButton(onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) {
-                        Text(if (imageUri != null) "Gambar Sampul Dipilih ✓" else "Pilih Gambar/Poster (Opsional)", color = uColors.primary)
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Checkbox(checked = isFav, onCheckedChange = { isFav = it })
-                    Text("Tandai sebagai favorit", color = uColors.inkPrimary)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
+                } else "Sunting Item",
+                subtitle = "Simpan ke ruang pribadimu",
+                backIcon = Icons.Outlined.Close,
+                useStatusBarPadding = false,
+                onBack = onDismiss,
+                saveLabel = "Simpan",
+                saveEnabled = title.isNotBlank(),
+                onSave = {
                     onSave(
                         existing?.id ?: 0L,
                         title,
@@ -2645,13 +3130,154 @@ internal fun CuratedItemEditorDialog(
                         isFav
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = uColors.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-            ) { Text("Simpan") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal", color = uColors.inkSecondary) }
+                leadingAction = {
+                    IconButton(onClick = { isFav = !isFav }) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Favorit",
+                            tint = if (isFav) palette.starColor else palette.textSecondary
+                        )
+                    }
+                }
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                StudioHeroStageCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        if (hasArtworkPicker) {
+                            Box(
+                                modifier = Modifier
+                                    .width(96.dp)
+                                    .height(136.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { picker.launchGallery() }
+                            ) {
+                                if (imageUri != null) {
+                                    BoundedAsyncImage(
+                                        model = imageUri,
+                                        contentDescription = "Sampul item",
+                                        contentScale = ContentScale.Crop,
+                                        maxDecodePx = 480,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    StudioReplacePill(
+                                        label = "Ganti",
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(6.dp)
+                                    )
+                                } else {
+                                    StudioArtworkPlaceholder(
+                                        icon = Icons.Outlined.AddPhotoAlternate,
+                                        label = "Sampul",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(top = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StudioHeroTitleField(
+                                    overline = "Judul",
+                                    value = title,
+                                    placeholder = "Tulis judul...",
+                                    onValueChange = { title = it },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (kind == CuratedKinds.BOOK) {
+                                    com.example.ui.components.PinterestIconButton(
+                                        testTag = "curated_book_pinterest_shortcut",
+                                        onClick = {
+                                            com.example.ui.components.openPinterestApp(
+                                                context = context,
+                                                query = title,
+                                                suffix = "book cover"
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                color = palette.border.copy(alpha = 0.65f),
+                                thickness = 0.8.dp
+                            )
+                            StudioHeroSubtitleField(
+                                value = creator,
+                                placeholder = creatorLabel,
+                                onValueChange = { creator = it },
+                                icon = Icons.Outlined.Edit
+                            )
+                        }
+                    }
+                }
+
+                if (kind == CuratedKinds.FUTURE_LETTER) {
+                    StudioShortcutPill(
+                        label = "Dibuka pada: ${formatFullDate(unlockDate)}",
+                        icon = Icons.Outlined.Event,
+                        emphasized = true,
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (kind == CuratedKinds.BOOK) {
+                    val hasPdf = url.isNotBlank() && url.endsWith(".pdf", ignoreCase = true)
+                    StudioShortcutPill(
+                        label = if (hasPdf) "Berkas PDF terlampir (ganti)" else "Impor Berkas PDF (Kindle Reader)",
+                        icon = if (hasPdf) Icons.Outlined.PictureAsPdf else Icons.Outlined.UploadFile,
+                        emphasized = hasPdf,
+                        onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                StudioTagFlowPicker(
+                    heading = "Status & Label",
+                    suggestedTags = suggestedLabels,
+                    tagsCsv = tag,
+                    onTagsCsvChange = { csv ->
+                        tag = csv.split(",").map { it.trim() }.lastOrNull { it.isNotEmpty() }.orEmpty()
+                    },
+                    customPlaceholder = "Label lain...",
+                    addButtonLabel = "Label lain"
+                )
+
+                StudioReflectionCard(
+                    heading = if (kind == CuratedKinds.FUTURE_LETTER) "Isi Surat" else "Catatan Pribadi",
+                    value = notes,
+                    placeholder = if (kind == CuratedKinds.FUTURE_LETTER) {
+                        "Tulis pesan hangat untuk dirimu di masa depan..."
+                    } else {
+                        "Tulis refleksi, kutipan, atau alasan mengapa ini bermakna..."
+                    },
+                    onValueChange = { notes = it },
+                    minTextHeightDp = if (kind == CuratedKinds.FUTURE_LETTER) 130 else 92
+                )
+
+                Spacer(Modifier.height(16.dp))
+            }
         }
-    )
+    }
 }
 
 private data class SectionMeta(
@@ -2661,13 +3287,13 @@ private data class SectionMeta(
 )
 
 private fun sectionTitleAndKind(section: String): SectionMeta = when (section) {
+    LibrarySections.MUSIC -> SectionMeta("Arsip Musik")
     LibrarySections.PHOTOS -> SectionMeta("Arsip Foto")
     LibrarySections.VIDEOS -> SectionMeta("Arsip Video")
     LibrarySections.JOURNAL -> SectionMeta("Jurnal Pribadi")
     LibrarySections.ARTICLES -> SectionMeta("Artikel & Esai")
     LibrarySections.NOTES -> SectionMeta("Catatan Pribadi")
     LibrarySections.COLLECTIONS -> SectionMeta("Koleksi")
-    LibrarySections.SKETCHBOOK -> SectionMeta("Buku Sketsa")
     LibrarySections.TIMELINE -> SectionMeta("Linimasa Pribadi")
     LibrarySections.BOOKS -> SectionMeta("Buku", CuratedKinds.BOOK, "Catat buku yang sedang dibaca atau paling berkesan beserta kutipannya.")
     LibrarySections.FILMS -> SectionMeta("Film", CuratedKinds.FILM, "Simpan daftar film favorit beserta poster dan refleksimu.")

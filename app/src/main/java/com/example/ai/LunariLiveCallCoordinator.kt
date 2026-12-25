@@ -947,7 +947,7 @@ class LunariLiveCallCoordinator(
     }
 
     companion object {
-        private const val CAPTURE_QUEUE_CAPACITY = 24
+        private const val CAPTURE_QUEUE_CAPACITY = 48
         private const val METRICS_SYNC_INTERVAL_MS = 250L
         private const val INTERRUPTED_SETTLE_MS = 450L
 

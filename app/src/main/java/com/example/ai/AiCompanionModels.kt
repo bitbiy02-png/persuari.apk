@@ -44,7 +44,8 @@ data class AiChatMessage(
     val text: String,
     val timestampMillis: Long = System.currentTimeMillis(),
     val isStreaming: Boolean = false,
-    val toolBadge: String? = null
+    val toolBadge: String? = null,
+    val imagePath: String? = null
 )
 
 data class AiTurnMetrics(
@@ -81,11 +82,36 @@ sealed interface PendingAiAction {
         override val summaryDescription: String =
             "Perbarui tugas “$currentTitle” menjadi “$newTitle” (Prioritas: $newPriority)?"
     }
+
+    data class CreateCalendarEvent(
+        val title: String,
+        val description: String,
+        val dateMillis: Long,
+        val timeLabel: String,
+        val category: String
+    ) : PendingAiAction {
+        override val summaryTitle: String = "Konfirmasi Tambah Jadwal"
+        override val summaryDescription: String =
+            "Tambahkan jadwal “$title”${if (timeLabel.isNotBlank()) " pukul $timeLabel" else ""} ke Kalender?"
+    }
+
+    data class CreateWishlistItem(
+        val title: String,
+        val description: String,
+        val reason: String,
+        val targetTimeLabel: String
+    ) : PendingAiAction {
+        override val summaryTitle: String = "Konfirmasi Tambah Wishlist"
+        override val summaryDescription: String =
+            "Simpan impian/wishlist “$title” ke My Little Dream Wall?"
+    }
 }
 
 data class AiAssistantUiState(
     val isOpen: Boolean = false,
     val isFloatingMinimized: Boolean = false,
+    val isFloatingBubbleHidden: Boolean = false,
+    val isLunariViewEnabled: Boolean = true,
     val isPopupExpanded: Boolean = false,
     val mascotExpression: MascotExpression = MascotExpression.IDLE,
     val animationState: LunariAnimationState = LunariAnimationState.IDLE,
@@ -105,6 +131,9 @@ data class AiAssistantUiState(
     val micError: String? = null,
     val errorMessage: String? = null,
     val lastFailedPrompt: String? = null,
+    val lastFailedImagePath: String? = null,
+    val pendingImagePath: String? = null,
+    val isPreparingImage: Boolean = false,
     val messages: List<AiChatMessage> = emptyList(),
     val conversationSummary: String = "",
     val pendingAction: PendingAiAction? = null,

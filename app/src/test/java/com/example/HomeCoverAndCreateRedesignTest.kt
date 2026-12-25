@@ -183,13 +183,13 @@ class HomeCoverAndCreateRedesignTest {
     @Test
     fun homeScreen_overflowMenu_showsRemoveOptionOnlyForCardWithCover() {
         val dir = HomeCardCoverStore.coversDir(context).apply { mkdirs() }
-        val heroFile = File(dir, "hero_active.jpg")
-        createTempImageFile("hero_active_src.jpg").copyTo(heroFile, overwrite = true)
+        val writingsFile = File(dir, "writings_active.jpg")
+        createTempImageFile("writings_active_src.jpg").copyTo(writingsFile, overwrite = true)
 
         HomeCardCoverStore.saveCover(
             context,
-            "hero_slide_0",
-            HomeCardCoverConfig(imagePath = heroFile.absolutePath, scale = 1f, overlayAlpha = 0.4f)
+            "writings_panel",
+            HomeCardCoverConfig(imagePath = writingsFile.absolutePath, scale = 1f, overlayAlpha = 0.4f)
         )
 
         composeRule.setContent {
@@ -221,14 +221,14 @@ class HomeCoverAndCreateRedesignTest {
             }
         }
 
-        composeRule.onNodeWithTag("card_cover_menu_hero_slide_0").performClick()
-        composeRule.onNodeWithText("Ubah Sampul").assertIsDisplayed()
-        composeRule.onNodeWithText("Hapus Sampul").assertIsDisplayed()
-        composeRule.onNodeWithTag("card_cover_remove_hero_slide_0").performClick()
-
         composeRule.onNodeWithTag("card_cover_menu_writings_panel").performClick()
         composeRule.onNodeWithText("Ubah Sampul").assertIsDisplayed()
-        composeRule.onNodeWithTag("card_cover_remove_writings_panel").assertDoesNotExist()
+        composeRule.onNodeWithText("Hapus Sampul").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_cover_remove_writings_panel").performClick()
+
+        composeRule.onNodeWithTag("card_cover_menu_books_panel").performClick()
+        composeRule.onNodeWithText("Ubah Sampul").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_cover_remove_books_panel").assertDoesNotExist()
     }
 
     @Test
@@ -317,14 +317,9 @@ class HomeCoverAndCreateRedesignTest {
         composeRule.onNodeWithText("ANZILLL").assertIsDisplayed()
         composeRule.onNodeWithTag("create_toggle_bento_button").performClick()
 
-        // Scrollable school action tags remain directly reachable
-        composeRule.onNodeWithTag("create_screen")
-            .performScrollToNode(hasTestTag("create_cornell_note"))
-        composeRule.onNodeWithTag("create_cornell_note").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("create_screen")
-            .performScrollToNode(hasTestTag("create_learning_archive"))
-        composeRule.onNodeWithTag("create_learning_archive").assertIsDisplayed()
+        // School feature removed: cornell & learning archive actions are no longer rendered
+        composeRule.onNodeWithTag("create_cornell_note").assertDoesNotExist()
+        composeRule.onNodeWithTag("create_learning_archive").assertDoesNotExist()
     }
 
     @Test

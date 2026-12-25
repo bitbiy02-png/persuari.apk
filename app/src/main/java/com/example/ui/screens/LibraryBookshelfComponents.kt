@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -120,13 +118,23 @@ fun GlassBookshelfSection(
     val scope = rememberCoroutineScope()
     val canScrollLeft by remember { derivedStateOf { listState.canScrollBackward } }
     val canScrollRight by remember { derivedStateOf { listState.canScrollForward } }
+    val uColors = LocalUniverseColors.current
+    val isDark = uColors.isDark
+
+    val headerInk = uColors.inkPrimary
+    val countInk = uColors.inkSecondary
+    val arrowEnabled = uColors.primary
+    val arrowDisabled = uColors.inkMuted.copy(alpha = 0.45f)
+    val nicheTopBg = if (isDark) Color(0x4D071222) else uColors.primary.copy(alpha = 0.14f)
+    val nicheBottomBg = if (isDark) Color(0x7306101F) else uColors.secondary.copy(alpha = 0.22f)
+    val nicheBorder = if (isDark) Color(0x2E5D8CC2) else Color.White.copy(alpha = 0.60f)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 18.dp)
     ) {
-        // Section Header: Category title on left, "<count>  <  >" on right (matching video exactly)
+        // Section Header: Category title on left, "<count>  <  >" on right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -138,9 +146,9 @@ fun GlassBookshelfSection(
                 text = shelf.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp
+                    fontSize = 15.5.sp
                 ),
-                color = Color(0xFF191B1E),
+                color = headerInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -156,7 +164,7 @@ fun GlassBookshelfSection(
                 Text(
                     text = shelf.countLabel,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = Color(0xFF7D7B75),
+                    color = countInk,
                     modifier = Modifier
                         .clickable { shelf.onHeaderClick() }
                         .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -167,13 +175,12 @@ fun GlassBookshelfSection(
                             listState.animateScrollBy(-360f)
                         }
                     },
-                    enabled = canScrollLeft,
-                    modifier = Modifier.size(32.dp)
+                    enabled = canScrollLeft
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Geser rak ${shelf.title} ke kiri",
-                        tint = if (canScrollLeft) Color(0xFF3E3D3A) else Color(0xFFB8B5AE),
+                        tint = if (canScrollLeft) arrowEnabled else arrowDisabled,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -183,13 +190,12 @@ fun GlassBookshelfSection(
                             listState.animateScrollBy(360f)
                         }
                     },
-                    enabled = canScrollRight,
-                    modifier = Modifier.size(32.dp)
+                    enabled = canScrollRight
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Geser rak ${shelf.title} ke kanan",
-                        tint = if (canScrollRight) Color(0xFF3E3D3A) else Color(0xFFB8B5AE),
+                        tint = if (canScrollRight) arrowEnabled else arrowDisabled,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -198,37 +204,57 @@ fun GlassBookshelfSection(
 
         Spacer(Modifier.height(6.dp))
 
-        // Books + Translucent Glass Shelf Overlay
+        // Recessed Blue Bookcase Niche + Books + Translucent Glass Shelf Overlay
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(166.dp)
+                .height(170.dp)
         ) {
-            // Soft cast shadow beneath the shelf bar onto the wall
+            // Architectural recessed bookcase alcove inside the blue wall
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .height(152.dp)
+                    .align(Alignment.TopCenter)
+                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(nicheTopBg, nicheBottomBg)
+                        )
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = nicheBorder,
+                        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+                    )
+            )
+
+            // Soft cast shadow beneath the shelf bar onto the blue wall
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(20.dp)
+                    .height(22.dp)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.14f),
-                                Color.Black.copy(alpha = 0.04f),
+                                Color(0xFF061326).copy(alpha = if (isDark) 0.34f else 0.18f),
+                                Color(0xFF061326).copy(alpha = 0.05f),
                                 Color.Transparent
                             )
                         )
                     )
             )
 
-            // Horizontal sliding book covers sitting behind the glass shelf
+            // Horizontal sliding book covers sitting inside the alcove above the glass shelf
             LazyRow(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopStart)
-                    .padding(bottom = 14.dp),
+                    .padding(top = 6.dp, bottom = 14.dp),
                 contentPadding = PaddingValues(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
@@ -671,251 +697,55 @@ fun AddBookBottomSheet(
         isFavorite: Boolean
     ) -> Unit,
     onQuickAction: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenBrowser: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Tambah Buku, 1 = Menu Pustaka
-    var title by remember { mutableStateOf("") }
-    var author by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf("Desain") }
-    var status by remember { mutableStateOf("Sedang Dibaca") }
-    var notes by remember { mutableStateOf("") }
-    var coverUri by remember { mutableStateOf<Uri?>(null) }
-    var isFavorite by remember { mutableStateOf(false) }
+    var title by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var author by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var genre by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Desain") }
+    var status by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Sedang Dibaca") }
+    var notes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var coverUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
+    var isFavorite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) coverUri = uri
-    }
+    val picker = com.example.ui.components.rememberSafeImagePicker(
+        onImagePicked = { uri -> coverUri = uri },
+        onError = { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    )
 
     val genrePresets = listOf("Desain", "Psikologi", "Novel", "Misteri", "Filsafat", "Sastra", "Sains")
     val statusPresets = listOf("Sedang Dibaca", "Ingin Dibaca", "Selesai")
 
+    val palette = com.example.ui.collections.rememberOceanPalette()
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCardSurface,
-        contentColor = InkCharcoal
+        containerColor = palette.bgBottom,
+        contentColor = palette.textPrimary
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .imePadding()
         ) {
-            Text(
-                text = "Tambah ke Pustaka",
-                style = MaterialTheme.typography.headlineMedium,
-                color = InkCharcoal
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UniverseTagChip(
-                    label = "Tambah Buku",
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 }
-                )
-                UniverseTagChip(
-                    label = "Konten Pustaka Lain",
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 }
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (activeTab == 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(78.dp)
-                                .height(114.dp)
-                                .shadow(5.dp, RoundedCornerShape(4.dp))
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable {
-                                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                }
-                        ) {
-                            if (coverUri != null) {
-                                BoundedAsyncImage(
-                                    model = coverUri,
-                                    contentDescription = "Pratinjau sampul",
-                                    contentScale = ContentScale.Crop,
-                                    maxDecodePx = 480,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                BookCoverVisual(
-                                    title = title.ifBlank { "Judul Buku" },
-                                    subtitle = author.ifBlank { "Penulis" },
-                                    badge = genre,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = title,
-                                onValueChange = { title = it },
-                                label = { Text("Judul Buku") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("add_book_title_input"),
-                                colors = universeTextFieldColors()
-                            )
-                            OutlinedTextField(
-                                value = author,
-                                onValueChange = { author = it },
-                                label = { Text("Penulis") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("add_book_author_input"),
-                                colors = universeTextFieldColors()
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, HairlineBorder)
-                    ) {
-                        Icon(Icons.Outlined.Image, contentDescription = null, tint = InkCharcoal, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (coverUri != null) "Ganti Gambar Sampul ✓" else "Pilih Foto Sampul dari Galeri (Opsional)",
-                            color = InkCharcoal
-                        )
-                    }
-
-                    Text("Pilih Rak / Genre", style = MaterialTheme.typography.labelLarge, color = InkCharcoal)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        genrePresets.forEach { preset ->
-                            UniverseTagChip(
-                                label = preset,
-                                selected = genre.equals(preset, ignoreCase = true),
-                                onClick = { genre = preset }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = genre,
-                        onValueChange = { genre = it },
-                        label = { Text("Atau tulis nama rak kustom") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = universeTextFieldColors()
-                    )
-
-                    Text("Status Baca", style = MaterialTheme.typography.labelLarge, color = InkCharcoal)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        statusPresets.forEach { st ->
-                            UniverseTagChip(
-                                label = st,
-                                selected = status == st,
-                                onClick = { status = st }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("Catatan atau Kutipan (Opsional)") },
-                        minLines = 2,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = universeTextFieldColors()
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.clickable { isFavorite = !isFavorite }
-                    ) {
-                        Checkbox(
-                            checked = isFavorite,
-                            onCheckedChange = { isFavorite = it },
-                            colors = CheckboxDefaults.colors(checkedColor = Color(0xFF141414))
-                        )
-                        Text("Tandai sebagai buku favorit", color = InkCharcoal, style = MaterialTheme.typography.bodyMedium)
-                    }
-                } else {
-                    val quickLinks = listOf(
-                        Triple("JOURNAL", "Tulis Jurnal Pribadi", Icons.Outlined.Book),
-                        Triple("ARTICLE", "Tulis Artikel & Esai", Icons.AutoMirrored.Outlined.Article),
-                        Triple("NOTE", "Catat Ide Singkat", Icons.AutoMirrored.Outlined.StickyNote2),
-                        Triple("PHOTO", "Unggah Foto ke Arsip", Icons.Outlined.PhotoLibrary),
-                        Triple("VIDEO", "Unggah Video ke Arsip", Icons.Outlined.VideoLibrary),
-                        Triple("SKETCH", "Buka Buku Sketsa", Icons.Outlined.Brush),
-                        Triple("COLLECTION", "Buat Koleksi Baru", Icons.Outlined.CollectionsBookmark),
-                        Triple("PRODUCTIVITY", "Tugas & Kalender", Icons.AutoMirrored.Outlined.EventNote),
-                        Triple("BROWSER", "Browser Pengetahuan", Icons.Outlined.Public)
-                    )
-                    quickLinks.forEachIndexed { idx, (key, label, icon) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onQuickAction(key) }
-                                .padding(vertical = 12.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(SandSurface),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(icon, contentDescription = null, tint = InkCharcoal, modifier = Modifier.size(20.dp))
-                            }
-                            Text(label, style = MaterialTheme.typography.titleMedium, color = InkCharcoal, modifier = Modifier.weight(1f))
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkMuted)
-                        }
-                        if (idx < quickLinks.lastIndex) {
-                            HorizontalDivider(thickness = 0.5.dp, color = HairlineBorder)
-                        }
-                    }
-                }
-            }
-
-            if (activeTab == 0) {
-                Button(
-                    onClick = {
+            com.example.ui.components.StudioFloatingTopBar(
+                title = if (activeTab == 0) "Catat Buku Baru" else "Buat di Pustaka",
+                subtitle = if (activeTab == 0) "Rak bacaan pribadimu" else "Pilih ruang berkarya",
+                backIcon = Icons.Outlined.Close,
+                useStatusBarPadding = false,
+                onBack = onDismiss,
+                saveLabel = if (activeTab == 0) "Simpan" else "Tutup",
+                saveEnabled = if (activeTab == 0) title.isNotBlank() else true,
+                saveTestTag = "save_book_button",
+                onSave = {
+                    if (activeTab == 0) {
                         onSaveBook(
                             title,
                             author,
@@ -925,22 +755,242 @@ fun AddBookBottomSheet(
                             coverUri,
                             isFavorite
                         )
-                    },
-                    enabled = title.isNotBlank(),
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF141414),
-                        contentColor = Color.White,
-                        disabledContainerColor = WarmStone,
-                        disabledContentColor = InkMuted
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("save_book_button")
-                ) {
-                    Text("Simpan ke Rak Buku", style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        onDismiss()
+                    }
+                },
+                leadingAction = if (activeTab == 0) {
+                    {
+                        IconButton(onClick = { isFavorite = !isFavorite }) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Buku favorit",
+                                tint = if (isFavorite) com.example.ui.collections.OceanBlueColors.StarGold else palette.textSecondary
+                            )
+                        }
+                    }
+                } else null
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.example.ui.components.StudioOptionPill(
+                        label = "Tambah Buku",
+                        active = activeTab == 0,
+                        icon = Icons.Outlined.MenuBook,
+                        palette = palette,
+                        onClick = { activeTab = 0 },
+                        modifier = Modifier.weight(1f)
+                    )
+                    com.example.ui.components.StudioOptionPill(
+                        label = "Konten Lain",
+                        active = activeTab == 1,
+                        icon = Icons.Outlined.DashboardCustomize,
+                        palette = palette,
+                        onClick = { activeTab = 1 },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+
+                if (activeTab == 0) {
+                    // 1. Live Book Cover + Borderless Playfair Title & Author Stage
+                    com.example.ui.components.StudioHeroStageCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(96.dp)
+                                    .height(142.dp)
+                                    .shadow(8.dp, RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { picker.launchGallery() }
+                            ) {
+                                if (coverUri != null) {
+                                    BoundedAsyncImage(
+                                        model = coverUri,
+                                        contentDescription = "Pratinjau sampul",
+                                        contentScale = ContentScale.Crop,
+                                        maxDecodePx = 480,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    com.example.ui.components.StudioReplacePill(
+                                        label = "Ganti",
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(6.dp)
+                                    )
+                                } else {
+                                    BookCoverVisual(
+                                        title = title.ifBlank { "Judul Buku" },
+                                        subtitle = author.ifBlank { "Penulis" },
+                                        badge = genre,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    com.example.ui.components.StudioReplacePill(
+                                        label = "Sampul",
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(6.dp)
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(top = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    com.example.ui.components.StudioHeroTitleField(
+                                        overline = "Judul Buku",
+                                        value = title,
+                                        placeholder = "Tulis judul...",
+                                        onValueChange = { title = it },
+                                        inputTestTag = "add_book_title_input",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    com.example.ui.components.PinterestIconButton(
+                                        testTag = "book_pinterest_shortcut",
+                                        onClick = {
+                                            com.example.ui.components.openPinterestApp(
+                                                context = context,
+                                                query = title,
+                                                suffix = "book cover"
+                                            )
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = com.example.ui.collections.OceanBlueColors.SkyBlue.copy(alpha = 0.18f),
+                                    thickness = 0.8.dp
+                                )
+                                com.example.ui.components.StudioHeroSubtitleField(
+                                    value = author,
+                                    placeholder = "Nama penulis",
+                                    onValueChange = { author = it },
+                                    icon = Icons.Outlined.Edit,
+                                    inputTestTag = "add_book_author_input"
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Status Baca Pills
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        com.example.ui.components.StudioEyebrowLabel("Status Baca")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            statusPresets.forEach { st ->
+                                val icon = when (st) {
+                                    "Selesai" -> Icons.Outlined.CheckCircle
+                                    "Ingin Dibaca" -> Icons.Outlined.BookmarkBorder
+                                    else -> Icons.Outlined.AutoStories
+                                }
+                                com.example.ui.components.StudioOptionPill(
+                                    label = st,
+                                    active = status == st,
+                                    icon = icon,
+                                    palette = palette,
+                                    onClick = { status = st },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Visual Rak / Genre Picker (replaces rigid custom rack OutlinedTextField)
+                    com.example.ui.components.StudioTagFlowPicker(
+                        heading = "Rak & Genre",
+                        suggestedTags = genrePresets,
+                        tagsCsv = genre,
+                        onTagsCsvChange = { csv ->
+                            genre = csv.split(",").map { it.trim() }.lastOrNull { it.isNotEmpty() }.orEmpty()
+                        },
+                        customPlaceholder = "Nama rak lain...",
+                        addButtonLabel = "Rak lain"
+                    )
+
+                    // 4. Cozy Notes / Quote Scrapbook Card
+                    com.example.ui.components.StudioReflectionCard(
+                        heading = "Kutipan & Catatan",
+                        value = notes,
+                        placeholder = "Tulis kalimat yang paling membekas dari buku ini...",
+                        onValueChange = { notes = it },
+                        minTextHeightDp = 86,
+                        quoteMode = true
+                    )
+                } else {
+                    val quickLinks = listOf(
+                        Triple("JOURNAL", "Tulis Jurnal Pribadi", Icons.Outlined.Book),
+                        Triple("ARTICLE", "Tulis Artikel & Esai", Icons.AutoMirrored.Outlined.Article),
+                        Triple("NOTE", "Catat Ide Singkat", Icons.AutoMirrored.Outlined.StickyNote2),
+                        Triple("PHOTO", "Unggah Foto ke Arsip", Icons.Outlined.PhotoLibrary),
+                        Triple("VIDEO", "Unggah Video ke Arsip", Icons.Outlined.VideoLibrary),
+                        Triple("COLLECTION", "Buat Koleksi Baru", Icons.Outlined.CollectionsBookmark),
+                        Triple("PRODUCTIVITY", "Tugas & Kalender", Icons.AutoMirrored.Outlined.EventNote),
+                        Triple("BROWSER", "Browser Pengetahuan", Icons.Outlined.Public)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.glassSurface,
+                        border = BorderStroke(0.8.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            quickLinks.forEachIndexed { idx, (key, label, icon) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onQuickAction(key) }
+                                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(palette.accentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                    }
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = palette.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
+                                }
+                                if (idx < quickLinks.lastIndex) {
+                                    HorizontalDivider(thickness = 0.5.dp, color = palette.border.copy(alpha = 0.6f))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -955,6 +1005,7 @@ fun BookDetailBottomSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val uColors = LocalUniverseColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val parts = book.statusOrTag.split("•").map { it.trim() }.filter { it.isNotBlank() }
     val shelfName = parts.getOrNull(0) ?: "Buku Pilihan"
@@ -963,8 +1014,8 @@ fun BookDetailBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCardSurface,
-        contentColor = InkCharcoal
+        containerColor = uColors.cardSurfaceSolid,
+        contentColor = uColors.inkPrimary
     ) {
         Column(
             modifier = Modifier
@@ -1019,41 +1070,41 @@ fun BookDetailBottomSheet(
                     Text(
                         text = book.title,
                         style = MaterialTheme.typography.headlineMedium,
-                        color = InkCharcoal
+                        color = uColors.inkPrimary
                     )
                     if (book.creatorOrSubtitle.isNotBlank()) {
                         Text(
                             text = "Oleh ${book.creatorOrSubtitle}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkSecondary
+                            color = uColors.inkSecondary
                         )
                     }
                     Text(
                         text = "Disimpan ${formatShortDate(book.createdAt)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkMuted
+                        color = uColors.inkMuted
                     )
                 }
             }
 
             if (book.notes.isNotBlank()) {
                 Surface(
-                    color = PaperCreamBg,
+                    color = uColors.sandSurface,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, HairlineBorder),
+                    border = BorderStroke(1.dp, uColors.hairlineBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "CATATAN & KUTIPAN",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Terracotta
+                            color = uColors.primary
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = book.notes,
                             style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
-                            color = InkCharcoal
+                            color = uColors.inkPrimary
                         )
                     }
                 }
@@ -1061,29 +1112,30 @@ fun BookDetailBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = onToggleFavorite,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier.weight(1f)
+                    border = BorderStroke(1.dp, uColors.hairlineBorder),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(
                         imageVector = if (book.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "Favorit",
-                        tint = if (book.isFavorite) Terracotta else InkCharcoal,
+                        tint = if (book.isFavorite) uColors.primary else uColors.inkPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (book.isFavorite) "Difavoritkan" else "Favorit", color = InkCharcoal)
+                    Text(if (book.isFavorite) "Difavoritkan" else "Favorit", color = uColors.inkPrimary)
                 }
 
                 Button(
                     onClick = onEdit,
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF141414), contentColor = Color.White),
-                    modifier = Modifier.weight(1f)
+                    colors = ButtonDefaults.buttonColors(containerColor = uColors.primary, contentColor = Color.White),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
@@ -1093,11 +1145,10 @@ fun BookDetailBottomSheet(
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier
-                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(InkError.copy(alpha = 0.1f))
+                        .background(uColors.error.copy(alpha = 0.12f))
                 ) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Hapus buku", tint = InkError)
+                    Icon(Icons.Outlined.Delete, contentDescription = "Hapus buku", tint = uColors.error)
                 }
             }
         }

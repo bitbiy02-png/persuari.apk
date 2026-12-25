@@ -114,12 +114,166 @@ class InternalMediaStorage(private val context: Context) {
             return@withContext Result.success(compressedFile.absolutePath)
         }
         runCatching { compressedFile.delete() }
-        // Graceful fallback only if stream format couldn't be decoded by BitmapFactory
-        copyMediaToPermanentStorage(
+        val primaryError = directResult.exceptionOrNull()
+        // Only fall back to raw copy if the underlying failure was NOT permission/missing-file,
+        // and verify the raw copied file is actually a valid decodable image.
+        if (primaryError is SecurityException || primaryError?.cause is SecurityException) {
+            return@withContext Result.failure(primaryError)
+        }
+        val rawCopy = copyMediaToPermanentStorage(
             sourceUri = sourceUri,
             isVideo = false,
             customSubdir = customSubdir
-        ).map { it.filePath }
+        )
+        rawCopy.mapCatching { saved ->
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(saved.filePath, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) {
+                runCatching { File(saved.filePath).delete() }
+                throw primaryError ?: IllegalStateException("Format gambar tidak dapat dibaca.")
+            }
+            saved.filePath
+        }
+    }
+
+    data class SavedAudioResult(
+        val filePath: String,
+        val artworkPath: String = "",
+        val title: String = "",
+        val artist: String = "",
+        val durationMs: Long = 0L
+    )
+
+    suspend fun copyAudioToPermanentStorage(
+        sourceUri: Uri
+    ): Result<SavedAudioResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = subdir(FOLDER_AUDIO)
+            val ext = resolveAudioExtension(sourceUri)
+            val destinationFile = File(dir, "aud_${UUID.randomUUID()}.$ext")
+
+            val inputStream = context.contentResolver.openInputStream(sourceUri)
+                ?: throw IllegalStateException("Tidak dapat membuka berkas audio yang dipilih.")
+
+            inputStream.use { input ->
+                FileOutputStream(destinationFile).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                    }
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+
+            if (!destinationFile.exists() || destinationFile.length() <= 0L) {
+                runCatching { destinationFile.delete() }
+                throw IllegalStateException("Berkas audio tidak tersimpan di penyimpanan internal.")
+            }
+
+            var extractedTitle = ""
+            var extractedArtist = ""
+            var durationMs = 0L
+            var artworkPath = ""
+
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(destinationFile.absolutePath)
+                extractedTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    ?.trim()
+                    .orEmpty()
+                extractedArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    ?.trim()
+                    .orEmpty()
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+                val embeddedBytes = retriever.embeddedPicture
+                if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
+                    val artFile = File(subdir(FOLDER_MUSIC_ART), "art_${UUID.randomUUID()}.jpg")
+                    com.example.ui.components.SafeImageProcessor.compressBytesToJpeg(
+                        bytes = embeddedBytes,
+                        destinationFile = artFile,
+                        maxDimensionPx = 900,
+                        jpegQuality = 84
+                    ).onSuccess {
+                        artworkPath = it.absolutePath
+                    }
+                }
+            } catch (_: Throwable) {
+                // Embedded metadata is optional; continue with saved audio file
+            } finally {
+                runCatching { retriever.release() }
+            }
+
+            if (extractedTitle.isBlank()) {
+                extractedTitle = queryDisplayName(sourceUri)
+                    ?.substringBeforeLast('.')
+                    ?.trim()
+                    .orEmpty()
+            }
+
+            SavedAudioResult(
+                filePath = destinationFile.absolutePath,
+                artworkPath = artworkPath,
+                title = extractedTitle,
+                artist = extractedArtist,
+                durationMs = durationMs
+            )
+        }
+    }
+
+    suspend fun copyMusicCoverImage(sourceUri: Uri): Result<String> =
+        copyAndCompressImage(
+            sourceUri = sourceUri,
+            customSubdir = FOLDER_MUSIC_ART,
+            maxDim = 900,
+            quality = 85
+        )
+
+    data class SavedPdfResult(
+        val filePath: String,
+        val displayTitle: String
+    )
+
+    suspend fun copyPdfToInternalStorage(
+        sourceUri: Uri,
+        fallbackTitle: String = "Dokumen PDF"
+    ): Result<SavedPdfResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = subdir(FOLDER_PDFS)
+            val destinationFile = File(dir, "doc_${UUID.randomUUID()}.pdf")
+            val inputStream = context.contentResolver.openInputStream(sourceUri)
+                ?: throw IllegalStateException("Tidak dapat membuka berkas PDF yang dipilih.")
+
+            inputStream.use { input ->
+                FileOutputStream(destinationFile).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                    }
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+
+            if (!destinationFile.exists() || destinationFile.length() <= 0L) {
+                runCatching { destinationFile.delete() }
+                throw IllegalStateException("Berkas PDF tidak tersimpan di penyimpanan internal.")
+            }
+
+            val rawName = queryDisplayName(sourceUri)
+                ?.substringBeforeLast('.')
+                ?.replace('_', ' ')
+                ?.trim()
+                .orEmpty()
+
+            SavedPdfResult(
+                filePath = destinationFile.absolutePath,
+                displayTitle = rawName.ifBlank { fallbackTitle.ifBlank { "Dokumen PDF" } }
+            )
+        }
     }
 
     fun fileExists(path: String?): Boolean {
@@ -216,6 +370,30 @@ class InternalMediaStorage(private val context: Context) {
         return if (isVideo) "mp4" else "jpg"
     }
 
+    private fun resolveAudioExtension(uri: Uri): String {
+        val mime = context.contentResolver.getType(uri)
+        val fromMime = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+        if (!fromMime.isNullOrBlank()) return fromMime
+        val displayExt = queryDisplayName(uri)?.substringAfterLast('.', "")?.lowercase()
+        if (!displayExt.isNullOrBlank() && displayExt.length <= 5 && displayExt.all { it.isLetterOrDigit() }) {
+            return displayExt
+        }
+        val pathExt = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
+        if (!pathExt.isNullOrBlank() && pathExt.length <= 5 && pathExt.all { it.isLetterOrDigit() }) {
+            return pathExt
+        }
+        return "mp3"
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+            }
+        }.getOrNull()
+    }
+
     companion object {
         const val MEDIA_ROOT_FOLDER = "universe_media"
         const val FOLDER_PHOTOS = "photos"
@@ -226,5 +404,6 @@ class InternalMediaStorage(private val context: Context) {
         const val FOLDER_COLLECTIONS = "collections"
         const val FOLDER_AUDIO = "music_audio"
         const val FOLDER_MUSIC_ART = "music_art"
+        const val FOLDER_PDFS = "pdfs"
     }
 }

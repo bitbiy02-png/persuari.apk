@@ -158,16 +158,74 @@ object HomeCardCoverStore {
     }
 
     /**
-     * Decodes a picked image with subsampling and scales it down to at most [maxDimensionPx]
-     * on the longest edge before saving as a compressed JPEG inside app-private storage.
+     * Stages a picked gallery/document [sourceUri] immediately as a downsampled JPEG inside
+     * private storage so URI permission cannot expire while the user edits zoom/position/overlay.
      */
-    fun compressAndCopyImage(
+    fun stagePickedCoverImage(
+        context: Context,
+        sourceUri: Uri,
+        maxDimensionPx: Int = 1080,
+        jpegQuality: Int = 84
+    ): Result<String> {
+        val stagedFile = File(coversDir(context), ".staged_cover_${System.currentTimeMillis()}.jpg")
+        return SafeImageProcessor.downsampleAndCompressUri(
+            context = context,
+            sourceUri = sourceUri,
+            destinationFile = stagedFile,
+            maxDimensionPx = maxDimensionPx,
+            jpegQuality = jpegQuality,
+            preferRgb565 = true
+        ).map { it.absolutePath }
+    }
+
+    /**
+     * Promotes a staged `.staged_cover_*.jpg` file into the final persistent cover file for [cardId].
+     */
+    fun commitStagedCoverFile(
+        context: Context,
+        stagedPath: String,
+        cardId: String
+    ): Result<String> = runCatching {
+        val staged = File(stagedPath)
+        if (!staged.exists() || staged.length() <= 0L) {
+            throw IllegalStateException("Pratinjau gambar sampul tidak ditemukan atau kosong.")
+        }
+        val safeId = cardId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(36)
+        val destFile = File(coversDir(context), "cover_${safeId}_${System.currentTimeMillis()}.jpg")
+        if (!staged.renameTo(destFile)) {
+            staged.copyTo(destFile, overwrite = true)
+            staged.delete()
+        }
+        if (!destFile.exists() || destFile.length() <= 0L) {
+            throw IllegalStateException("Gagal memindahkan gambar sampul ke penyimpanan permanen.")
+        }
+        destFile.absolutePath
+    }
+
+    fun cleanupStagedCover(context: Context, path: String?) {
+        if (path.isNullOrBlank()) return
+        runCatching {
+            val file = File(path)
+            if (file.name.startsWith(".staged_cover_") &&
+                file.canonicalFile.parentFile == coversDir(context).canonicalFile
+            ) {
+                file.delete()
+            }
+        }
+    }
+
+    /**
+     * Decodes a picked image with subsampling and scales it down to at most [maxDimensionPx]
+     * on the longest edge before saving as a compressed JPEG inside app-private storage,
+     * returning a detailed [Result] error when unsuccessful.
+     */
+    fun compressAndCopyImageResult(
         context: Context,
         sourceUri: Uri,
         cardId: String,
         maxDimensionPx: Int = 1080,
         jpegQuality: Int = 82
-    ): String? {
+    ): Result<String> {
         val safeId = cardId.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(36)
         val destFile = File(coversDir(context), "cover_${safeId}_${System.currentTimeMillis()}.jpg")
         return SafeImageProcessor.downsampleAndCompressUri(
@@ -177,8 +235,25 @@ object HomeCardCoverStore {
             maxDimensionPx = maxDimensionPx,
             jpegQuality = jpegQuality,
             preferRgb565 = true
-        ).getOrNull()?.absolutePath
+        ).map { it.absolutePath }
     }
+
+    /**
+     * Legacy nullable wrapper around [compressAndCopyImageResult].
+     */
+    fun compressAndCopyImage(
+        context: Context,
+        sourceUri: Uri,
+        cardId: String,
+        maxDimensionPx: Int = 1080,
+        jpegQuality: Int = 82
+    ): String? = compressAndCopyImageResult(
+        context = context,
+        sourceUri = sourceUri,
+        cardId = cardId,
+        maxDimensionPx = maxDimensionPx,
+        jpegQuality = jpegQuality
+    ).getOrNull()
 
     private fun deleteIfManagedCover(context: Context, path: String) {
         runCatching {
@@ -404,8 +479,8 @@ fun HomeCardOverflowMenuButton(
 }
 
 /**
- * Compact ocean-glassmorphic dialog editor to pan, pinch-zoom (or slider-zoom),
- * and adjust the dark readability overlay for an individual Home card cover.
+ * Clean, simplified dialog editor to pan, pinch-zoom (or slider-zoom),
+ * and adjust overlay darkness for an individual Home card cover.
  */
 @Composable
 fun HomeCardCoverEditorDialog(
@@ -414,7 +489,9 @@ fun HomeCardCoverEditorDialog(
     imageModel: Any,
     initialConfig: HomeCardCoverConfig,
     isSaving: Boolean,
+    errorMessage: String? = null,
     onPickDifferentImage: () -> Unit,
+    onPickFromFiles: (() -> Unit)? = null,
     onRemoveCover: (() -> Unit)?,
     onDismiss: () -> Unit,
     onSave: (scale: Float, offsetX: Float, offsetY: Float, overlayAlpha: Float) -> Unit
@@ -436,8 +513,8 @@ fun HomeCardCoverEditorDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .padding(horizontal = 18.dp)
+                .widthIn(max = 500.dp)
+                .padding(horizontal = 20.dp)
                 .testTag("home_card_cover_editor_dialog"),
             shape = RoundedCornerShape(26.dp),
             color = uColors.cardSurfaceSolid,
@@ -448,7 +525,7 @@ fun HomeCardCoverEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
@@ -458,31 +535,65 @@ fun HomeCardCoverEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SAMPUL KARTU",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                            color = uColors.primary
+                            text = "Atur Sampul",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = uColors.inkPrimary
                         )
                         Text(
                             text = cardLabel,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = uColors.inkPrimary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = uColors.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(
                         onClick = { if (!isSaving) onDismiss() },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(uColors.sandSurface)
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Tutup editor sampul",
-                            tint = uColors.inkPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(uColors.sandSurface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Tutup editor sampul",
+                                tint = uColors.inkPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = uColors.error.copy(alpha = 0.14f),
+                        border = BorderStroke(0.9.dp, uColors.error.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cover_editor_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = uColors.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = uColors.error
+                            )
+                        }
                     }
                 }
 
@@ -490,7 +601,7 @@ fun HomeCardCoverEditorDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 148.dp, max = 230.dp)
+                        .heightIn(min = 152.dp, max = 220.dp)
                         .aspectRatio(aspectRatio.coerceIn(0.85f, 2.2f), matchHeightConstraintsFirst = false)
                         .clip(previewCorner)
                         .background(Color(0xFF0A2434))
@@ -544,74 +655,32 @@ fun HomeCardCoverEditorDialog(
                     )
                     Surface(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp),
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp),
                         shape = RoundedCornerShape(50),
-                        color = Color(0xFF061B26).copy(alpha = 0.56f),
-                        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.28f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.OpenWith,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Geser & cubit untuk mengatur posisi",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = Color.White
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        color = Color(0xFF061B26).copy(alpha = 0.56f)
                     ) {
                         Text(
-                            text = cardLabel,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            text = "Geser & cubit untuk atur posisi",
+                            style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Pratinjau keterbacaan teks pada card",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFDCEEF5)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                // Zoom Slider
+                // Clean Zoom & Overlay sliders
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ZoomIn,
-                                contentDescription = null,
-                                tint = uColors.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Perbesar / Perkecil",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = uColors.inkPrimary
-                            )
-                        }
+                        Text(
+                            text = "Perbesar",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = uColors.inkSecondary
+                        )
                         Text(
                             text = "${(scale * 100).roundToInt()}%",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -635,31 +704,17 @@ fun HomeCardCoverEditorDialog(
                         ),
                         modifier = Modifier.testTag("cover_editor_zoom_slider")
                     )
-                }
 
-                // Dark Overlay Slider
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Contrast,
-                                contentDescription = null,
-                                tint = uColors.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Overlay Gelap",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = uColors.inkPrimary
-                            )
-                        }
+                        Text(
+                            text = "Kegelapan",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = uColors.inkSecondary
+                        )
                         Text(
                             text = "${(overlayAlpha * 100).roundToInt()}%",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -679,31 +734,57 @@ fun HomeCardCoverEditorDialog(
                     )
                 }
 
-                // Quick utilities row
+                // Balanced Media Row: Ganti Foto | Berkas
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onPickDifferentImage,
                         enabled = !isSaving,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.9.dp, uColors.hairlineBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("cover_editor_repick_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.PhotoLibrary,
                             contentDescription = null,
-                            tint = uColors.inkPrimary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(17.dp)
                         )
-                        Spacer(Modifier.width(5.dp))
-                        Text("Ganti", color = uColors.inkPrimary, style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Ganti Foto")
                     }
-                    OutlinedButton(
+                    if (onPickFromFiles != null) {
+                        OutlinedButton(
+                            onClick = onPickFromFiles,
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, uColors.hairlineBorder),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("cover_editor_files_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = null,
+                                tint = uColors.inkPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Berkas", color = uColors.inkPrimary)
+                        }
+                    }
+                }
+
+                // Subtle Utility Row: Reset | Hapus
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
                         onClick = {
                             scale = 1f
                             offsetX = 0f
@@ -711,28 +792,26 @@ fun HomeCardCoverEditorDialog(
                             overlayAlpha = HomeCardCoverConfig.DEFAULT_OVERLAY_ALPHA
                         },
                         enabled = !isSaving,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.9.dp, uColors.hairlineBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("cover_editor_reset_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cover_editor_reset_button")
                     ) {
-                        Text("Reset", color = uColors.inkSecondary, style = MaterialTheme.typography.labelMedium)
+                        Text("Reset Posisi", color = uColors.inkSecondary)
                     }
                     if (onRemoveCover != null) {
-                        OutlinedButton(
+                        TextButton(
                             onClick = onRemoveCover,
                             enabled = !isSaving,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(0.9.dp, uColors.error.copy(alpha = 0.45f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("cover_editor_remove_button")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("cover_editor_remove_button")
                         ) {
-                            Text("Hapus", color = uColors.error, style = MaterialTheme.typography.labelMedium)
+                            Text("Hapus Sampul", color = uColors.error)
                         }
                     }
                 }
 
-                // Footer buttons
+                // Spacious Footer Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -741,7 +820,9 @@ fun HomeCardCoverEditorDialog(
                     TextButton(
                         onClick = onDismiss,
                         enabled = !isSaving,
-                        modifier = Modifier.weight(0.4f)
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .heightIn(min = 48.dp)
                     ) {
                         Text("Batal", color = uColors.inkSecondary)
                     }
@@ -754,8 +835,8 @@ fun HomeCardCoverEditorDialog(
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
-                            .weight(0.6f)
-                            .height(44.dp)
+                            .weight(0.62f)
+                            .height(48.dp)
                             .testTag("cover_editor_save_button")
                     ) {
                         if (isSaving) {
@@ -767,7 +848,7 @@ fun HomeCardCoverEditorDialog(
                             Spacer(Modifier.width(8.dp))
                             Text("Menyimpan...")
                         } else {
-                            Text("Simpan Sampul", fontWeight = FontWeight.SemiBold)
+                            Text("Simpan", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

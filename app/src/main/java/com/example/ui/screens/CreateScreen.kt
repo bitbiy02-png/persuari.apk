@@ -68,8 +68,7 @@ internal enum class CreateFilter(val label: String) {
     ALL("Semua"),
     WRITING("Tulisan"),
     MEDIA("Media"),
-    TASKS("Tugas"),
-    SCHOOL("Sekolah")
+    TASKS("Tugas")
 }
 
 @Composable
@@ -80,7 +79,7 @@ fun CreateScreen(
     onWriteArticle: () -> Unit,
     onCreateJournal: () -> Unit,
     onAddCollection: () -> Unit,
-    onCreateSketch: () -> Unit,
+    onCreateSketch: () -> Unit = {},
     onOpenSection: (String) -> Unit,
     onOpenProductivity: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -95,7 +94,8 @@ fun CreateScreen(
     onOpenMediaDetail: (Long) -> Unit = { onOpenSection(LibrarySections.PHOTOS) },
     onOpenCollectionDetail: (Long) -> Unit = { onOpenSection(LibrarySections.COLLECTIONS) },
     onToggleTodo: (TodoTaskEntity) -> Unit = { onOpenProductivity() },
-    onStartLunariVoice: () -> Unit = {}
+    onStartLunariVoice: () -> Unit = {},
+    onUploadMusic: () -> Unit = { onOpenSection(LibrarySections.MUSIC) }
 ) {
     val uColors = LocalUniverseColors.current
     val isDark = uColors.isDark
@@ -144,15 +144,6 @@ fun CreateScreen(
                 onClick = onWriteArticle
             ),
             CreateOption(
-                title = "Papan Sketsa",
-                subtitle = "Coretan bebas, diagram, dan gambar cepat",
-                badge = "SKETSA",
-                tintColor = Color(0xFF5D6BC0),
-                icon = Icons.Outlined.Draw,
-                testTag = "create_sketch",
-                onClick = onCreateSketch
-            ),
-            CreateOption(
                 title = "Unggah Foto",
                 subtitle = "Simpan momen potret atau lanskap ke arsip",
                 badge = "FOTO",
@@ -171,6 +162,15 @@ fun CreateScreen(
                 onClick = onUploadVideo
             ),
             CreateOption(
+                title = "Unggah Musik",
+                subtitle = "Simpan lagu & ubah sampul album di Rak Arsip 3D",
+                badge = "MUSIK",
+                tintColor = Color(0xFF4D6FB3),
+                icon = Icons.Outlined.MusicNote,
+                testTag = "create_upload_music",
+                onClick = onUploadMusic
+            ),
+            CreateOption(
                 title = "Buat Koleksi",
                 subtitle = "Kurasi tulisan, foto, dan tautan bertema sama",
                 badge = "KOLEKSI",
@@ -178,24 +178,6 @@ fun CreateScreen(
                 icon = Icons.Outlined.CollectionsBookmark,
                 testTag = "create_collection",
                 onClick = onAddCollection
-            ),
-            CreateOption(
-                title = "Catatan Cornell",
-                subtitle = "Format belajar cue, catatan utama, dan ringkasan",
-                badge = "SEKOLAH",
-                tintColor = Color(0xFF3A739C),
-                icon = Icons.AutoMirrored.Outlined.EventNote,
-                testTag = "create_cornell_note",
-                onClick = onCreateCornellNote
-            ),
-            CreateOption(
-                title = "Arsip & Pindai Materi",
-                subtitle = "Kelola dokumen, rangkuman, dan bahan belajar",
-                badge = "ARSIP",
-                tintColor = Color(0xFF6B5B9A),
-                icon = Icons.Outlined.DocumentScanner,
-                testTag = "create_learning_archive",
-                onClick = onOpenLearningArchive
             )
         )
     }
@@ -323,13 +305,13 @@ private fun CreateBentoView(
     val fallbackSnapshotPhoto = randomizedBentoPhotos.getOrNull(1) ?: latestPhoto
 
     val visibleLeftTasks = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.TASKS
-    val visibleLeftNotes = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.WRITING || selectedFilter == CreateFilter.SCHOOL
+    val visibleLeftNotes = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.WRITING
     val visibleLeftSnapshots = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.MEDIA
 
     val visibleRightThought = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.WRITING || selectedFilter == CreateFilter.TASKS
     val visibleRightVoice = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.MEDIA || selectedFilter == CreateFilter.TASKS
     val visibleRightHighlights = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.MEDIA
-    val visibleRightEssays = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.WRITING || selectedFilter == CreateFilter.SCHOOL
+    val visibleRightEssays = selectedFilter == CreateFilter.ALL || selectedFilter == CreateFilter.WRITING
 
     val filteredStudioOptions = remember(selectedFilter, studioOptions) {
         when (selectedFilter) {
@@ -338,13 +320,10 @@ private fun CreateBentoView(
                 it.testTag in setOf("create_journal", "create_write_note", "create_write_article")
             }
             CreateFilter.MEDIA -> studioOptions.filter {
-                it.testTag in setOf("create_upload_photo", "create_upload_video", "create_sketch", "create_collection")
+                it.testTag in setOf("create_upload_photo", "create_upload_video", "create_upload_music", "create_collection")
             }
             CreateFilter.TASKS -> studioOptions.filter {
                 it.testTag in setOf("create_journal", "create_write_note", "create_collection")
-            }
-            CreateFilter.SCHOOL -> studioOptions.filter {
-                it.testTag in setOf("create_cornell_note", "create_learning_archive", "create_write_article", "create_write_note")
             }
         }
     }
@@ -580,7 +559,6 @@ private fun CreateBentoView(
                 val quickLinks = listOf(
                     Triple("Dashboard Catatan", Icons.Outlined.FolderOpen, onOpenNotesDashboard),
                     Triple("Galeri 3D", Icons.Outlined.ViewInAr, onOpenSpatialGallery),
-                    Triple("Menu Sekolah", Icons.Outlined.School, onOpenSchoolHub),
                     Triple("Peramban", Icons.Outlined.Public, onOpenBrowser)
                 )
                 items(quickLinks, key = { it.first }) { (label, icon, action) ->

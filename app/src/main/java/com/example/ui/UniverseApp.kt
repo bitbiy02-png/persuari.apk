@@ -1,9 +1,15 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,16 +46,26 @@ import kotlin.math.abs
 import com.example.ai.AiSpeechLanguage
 import com.example.data.content.ExploreCatalog
 import com.example.data.local.CuratedKinds
+import com.example.data.local.MediaItemEntity
 import com.example.data.local.MediaTypes
+import com.example.ui.collections.ManualMovieStudioScreen
+import com.example.ui.collections.MovieDetailScreen
+import com.example.ui.collections.MovieDiaryScreen
+import com.example.ui.collections.MoviesCatalogScreen
+import com.example.ui.collections.OceanBlueColors
+import com.example.ui.collections.PersonalCollectionsHubScreen
 import com.example.data.local.WritingTypes
 import com.example.ui.components.LunariDocumentCodec
 import com.example.ui.components.LunariFloatingLiveBubbleOverlay
 import com.example.ui.components.LunariVoiceSettingsSheet
 import com.example.ui.components.UniverseBottomBar
+import com.example.ui.dreamwall.DreamWallScreen
 import com.example.ui.navigation.LibrarySections
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.*
 import com.example.ui.theme.*
+import com.example.music.rememberPersuariMusicController
+import com.example.widgets.WidgetLaunchTarget
 import kotlinx.coroutines.flow.collectLatest
 
 private val mainTabOrder = listOf(
@@ -64,11 +80,12 @@ private val bottomBarRoutes = mainTabOrder.toSet()
 
 @Composable
 fun UniverseApp(
-    viewModel: UniverseViewModel = viewModel()
+    viewModel: UniverseViewModel = viewModel(),
+    initialWidgetTarget: WidgetLaunchTarget? = null,
+    onConsumeWidgetTarget: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val learningState by viewModel.learningUiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiUiState.collectAsStateWithLifecycle()
     val liveCallState by viewModel.liveCallUiState.collectAsStateWithLifecycle()
     val sharedPageContext by viewModel.sharedPageContext.collectAsStateWithLifecycle()
@@ -78,7 +95,44 @@ fun UniverseApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    LaunchedEffect(currentRoute) {
+        viewModel.updateActiveScreenRoute(currentRoute)
+    }
     val context = LocalContext.current
+    val musicController = rememberPersuariMusicController(context)
+    var askedMusicNotifPermission by remember { mutableStateOf(false) }
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> /* Non-blocking: audio playback works regardless */ }
+
+    val requestPlayWithNotificationHint: (com.example.data.local.MediaItemEntity, List<com.example.data.local.MediaItemEntity>) -> Unit =
+        remember(context, musicController) {
+            { item, queue ->
+                if (!askedMusicNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        askedMusicNotifPermission = true
+                        runCatching { notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    }
+                }
+                musicController.playOrToggle(item, queue)
+            }
+        }
+
+    LaunchedEffect(state.audioItems) {
+        musicController.syncAvailableTracks(state.audioItems)
+    }
+
+    LaunchedEffect(musicController.errorMessage, currentRoute) {
+        val err = musicController.errorMessage ?: return@LaunchedEffect
+        if (currentRoute == Routes.PROFILE) {
+            snackbarHostState.showSnackbar(err)
+            musicController.clearError()
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.feedback.collectLatest { event ->
@@ -115,7 +169,31 @@ fun UniverseApp(
         }
     }
 
-    val hasBottomBar = currentRoute in bottomBarRoutes
+    LaunchedEffect(initialWidgetTarget) {
+        val target = initialWidgetTarget ?: return@LaunchedEffect
+        val route = target.route
+        if (!route.isNullOrBlank()) {
+            if (route in bottomBarRoutes) {
+                navigateTab(route)
+            } else {
+                runCatching {
+                    navController.navigate(route) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
+        if (target.openLunariChat) {
+            viewModel.openAiAssistant()
+        }
+        onConsumeWidgetTarget()
+    }
+
+    val hasBottomBar = currentRoute in bottomBarRoutes || currentRoute == Routes.DREAM_WALL
+    val isDedicatedWritingScreen = currentRoute == Routes.JOURNAL_EDITOR ||
+        currentRoute == Routes.WRITING_EDITOR ||
+        currentRoute == Routes.LUNARI_CHESS ||
+        currentRoute == Routes.PDF_READER
     val aiBottomOffset = if (hasBottomBar) 86.dp else 18.dp
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -133,7 +211,7 @@ fun UniverseApp(
         val uColors = LocalUniverseColors.current
         val isDark = LocalUniverseIsDark.current
 
-        val useLightSystemBarIcons = isDark || currentRoute == Routes.HOME
+        val useLightSystemBarIcons = isDark || currentRoute == Routes.DREAM_WALL || isDedicatedWritingScreen
         DisposableEffect(useLightSystemBarIcons, context) {
             val activity = context as? ComponentActivity
             if (activity != null) {
@@ -166,11 +244,11 @@ fun UniverseApp(
                 }
             },
             bottomBar = {
-                if (currentRoute in bottomBarRoutes) {
-                        val isHomeFrosted = currentRoute == Routes.HOME && !isDark
+                if (currentRoute in bottomBarRoutes || currentRoute == Routes.DREAM_WALL) {
+                        val isHomeFrosted = (currentRoute == Routes.HOME || currentRoute == Routes.DREAM_WALL) && !isDark
                         val isDarkBottomBar = isDark
                         val darkBottomColor = when {
-                            isDark && currentRoute == Routes.PROFILE -> Color(0xFF0B0D10)
+                            isDark && currentRoute == Routes.PROFILE -> OceanBlueColors.AbyssBg
                             isDark -> uColors.cardSurface
                             else -> Color(0xFF16202B)
                         }
@@ -188,7 +266,7 @@ fun UniverseApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
+                .padding(bottom = if (currentRoute == Routes.PDF_READER) 0.dp else innerPadding.calculateBottomPadding())
                 .pointerInput(currentRoute, canSwipeTabs) {
                     if (!canSwipeTabs || currentRoute == null) return@pointerInput
                     val currentIndex = mainTabOrder.indexOf(currentRoute)
@@ -307,10 +385,20 @@ fun UniverseApp(
                         onOpenLibrary = { navigateTab(Routes.LIBRARY) },
                         onOpenProfile = { navigateTab(Routes.PROFILE) },
                         onOpenSpatialGallery = { navController.navigate(Routes.spatialGallery()) },
-                        onOpenSchoolHub = { navController.navigate(Routes.SCHOOL_HUB) },
+                        onOpenSchoolHub = {},
                         onOpenThemeStudio = { navController.navigate(Routes.THEME_STUDIO) },
                         onOpenLunariStudio = { navController.navigate(Routes.LUNARI_STUDIO) },
-                        onToggleTodo = { viewModel.toggleTodoCompleted(it) }
+                        onOpenLunariChess = { navController.navigate(Routes.LUNARI_CHESS) },
+                        onOpenAiAssistant = { viewModel.openAiAssistant() },
+                        onOpenBook = { bookKey -> navController.navigate(Routes.bookDetail(bookKey)) },
+                        onOpenMovieDetail = { id -> navController.navigate(Routes.movieDetail(id)) },
+                        onOpenExploreTopic = { topicId -> navController.navigate(Routes.exploreDetail(topicId)) },
+                        onToggleTodo = { viewModel.toggleTodoCompleted(it) },
+                        onOpenDreamWall = {
+                            navController.navigate(Routes.DREAM_WALL) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -320,6 +408,8 @@ fun UniverseApp(
                         onOpenSection = { sec ->
                             when (sec) {
                                 LibrarySections.PRODUCTIVITY -> navController.navigate(Routes.PRODUCTIVITY)
+                                LibrarySections.FILMS -> navController.navigate(Routes.MOVIES_CATALOG)
+                                LibrarySections.WEB_CLIPS -> navController.navigate(Routes.WEB_CLIP_ARCHIVE)
                                 else -> navController.navigate(Routes.librarySection(sec))
                             }
                         },
@@ -333,7 +423,6 @@ fun UniverseApp(
                         onOpenWritingEditor = { type, id -> navController.navigate(Routes.writingEditor(type, id)) },
                         onOpenPhotoUpload = { navController.navigate(Routes.PHOTO_UPLOAD) },
                         onOpenVideoUpload = { navController.navigate(Routes.VIDEO_UPLOAD) },
-                        onOpenSketchbook = { navController.navigate(Routes.SKETCHBOOK) },
                         onOpenCollectionEditor = { id -> navController.navigate(Routes.collectionEditor(id)) },
                         onSaveBook = { id, title, creator, notes, tag, uri, fav ->
                             viewModel.saveCuratedItem(
@@ -353,10 +442,14 @@ fun UniverseApp(
                         onDeleteCuratedItem = { viewModel.deleteCuratedItem(it) },
                         onOpenBook = { bookKey -> navController.navigate(Routes.bookDetail(bookKey)) },
                         onOpenSpatialGallery = { sec -> navController.navigate(Routes.spatialGallery(sec)) },
-                        onOpenSchoolHub = { navController.navigate(Routes.SCHOOL_HUB) },
-                        onOpenCornellNotes = { navController.navigate(Routes.cornellList()) },
-                        onOpenLearningArchive = { navController.navigate(Routes.learningArchive()) },
-                        onOpenNotesDashboard = { navController.navigate(Routes.NOTES_DASHBOARD) }
+                        onOpenSchoolHub = {},
+                        onOpenCornellNotes = {},
+                        onOpenLearningArchive = {},
+                        onOpenNotesDashboard = { navController.navigate(Routes.NOTES_DASHBOARD) },
+                        onOpenMovieDetail = { id -> navController.navigate(Routes.movieDetail(id)) },
+                        onOpenMovieEditor = { navController.navigate(Routes.movieEditor(0L)) },
+                        onOpenWebClips = { navController.navigate(Routes.WEB_CLIP_ARCHIVE) },
+                        onOpenWebClipDetail = { id -> navController.navigate(Routes.webClipDetail(id)) }
                     )
                 }
 
@@ -368,14 +461,13 @@ fun UniverseApp(
                         onWriteArticle = { navController.navigate(Routes.writingEditor(WritingTypes.ARTICLE, 0L)) },
                         onCreateJournal = { navController.navigate(Routes.journalEditor(0L)) },
                         onAddCollection = { navController.navigate(Routes.collectionEditor(0L)) },
-                        onCreateSketch = { navController.navigate(Routes.SKETCHBOOK) },
                         onOpenSection = { sec -> navController.navigate(Routes.librarySection(sec)) },
                         onOpenProductivity = { navController.navigate(Routes.PRODUCTIVITY) },
                         onOpenBrowser = { navController.navigate(Routes.browser()) },
                         onOpenSpatialGallery = { navController.navigate(Routes.spatialGallery()) },
-                        onOpenSchoolHub = { navController.navigate(Routes.SCHOOL_HUB) },
-                        onCreateCornellNote = { navController.navigate(Routes.cornellEditor(0L, 0L)) },
-                        onOpenLearningArchive = { navController.navigate(Routes.learningArchive()) },
+                        onOpenSchoolHub = {},
+                        onCreateCornellNote = {},
+                        onOpenLearningArchive = {},
                         onOpenNotesDashboard = { navController.navigate(Routes.NOTES_DASHBOARD) },
                         state = state,
                         onOpenJournalDetail = { id -> navController.navigate(Routes.journalDetail(id)) },
@@ -442,7 +534,26 @@ fun UniverseApp(
                         },
                         onOpenJournal = { id -> navController.navigate(Routes.journalDetail(id)) },
                         onOpenArticle = { id -> navController.navigate(Routes.articleReader(id)) },
-                        onOpenBrowser = { query -> navController.navigate(Routes.browser(query)) }
+                        onOpenBrowser = { query -> navController.navigate(Routes.browser(query)) },
+                        onOpenWebClips = { navController.navigate(Routes.WEB_CLIP_ARCHIVE) },
+                        onOpenTanyaLunari = { draftPrompt ->
+                            if (!draftPrompt.isNullOrBlank()) {
+                                viewModel.updateAiInputDraft(draftPrompt)
+                            }
+                            viewModel.openAiAssistant()
+                        },
+                        onSaveRefleksiJournal = { id, title, body, dateMillis, onSaved ->
+                            viewModel.saveJournal(
+                                id = id,
+                                title = title.ifBlank { "Refleksi Ruang Iman" },
+                                body = body,
+                                dateMillis = dateMillis,
+                                mood = "Tenang",
+                                tags = com.example.data.iman.REFLEKSI_JOURNAL_TAG,
+                                isFavorite = false,
+                                onSaved = onSaved
+                            )
+                        }
                     )
                 }
 
@@ -464,7 +575,159 @@ fun UniverseApp(
                         onOpenVoiceSettings = { viewModel.openVoiceSettings() },
                         onOpenPersonalization = { navController.navigate(Routes.PERSONALIZATION_SETTINGS) },
                         onOpenThemeStudio = { navController.navigate(Routes.THEME_STUDIO) },
-                        onOpenLunariStudio = { navController.navigate(Routes.LUNARI_STUDIO) }
+                        onOpenLunariStudio = { navController.navigate(Routes.LUNARI_STUDIO) },
+                        onOpenLunariChess = { navController.navigate(Routes.LUNARI_CHESS) },
+                        onOpenWidgetsHub = { navController.navigate(Routes.WIDGETS_SETTINGS) },
+                        onOpenMoviesCatalog = { navController.navigate(Routes.MOVIES_CATALOG) },
+                        onOpenMovieDetail = { id -> navController.navigate(Routes.movieDetail(id)) },
+                        onOpenMovieDiary = { navController.navigate(Routes.MOVIE_DIARY) },
+                        onOpenCollectionsHub = { navController.navigate(Routes.COLLECTIONS_HUB) },
+                        currentPlayingTrackId = musicController.playingTrackId,
+                        isMusicPlaying = musicController.isPlaying,
+                        currentPlayingTitle = musicController.playingTitle,
+                        currentPlayingArtist = musicController.playingArtist,
+                        currentPlayingCoverPath = musicController.playingCoverPath,
+                        onToggleProfileMusic = { track ->
+                            requestPlayWithNotificationHint(track, state.audioItems)
+                        },
+                        isLunariBubbleHidden = aiState.isFloatingBubbleHidden,
+                        onToggleLunariBubbleHidden = {
+                            viewModel.setFloatingBubbleHidden(!aiState.isFloatingBubbleHidden)
+                        }
+                    )
+                }
+
+                composable(Routes.MOVIES_CATALOG) {
+                    MoviesCatalogScreen(
+                        movies = state.personalMovies,
+                        diaryEntries = state.movieDiaryEntries,
+                        onOpenMovieDetail = { id -> navController.navigate(Routes.movieDetail(id)) },
+                        onAddMovie = { navController.navigate(Routes.movieEditor(0L)) },
+                        onOpenDiary = { navController.navigate(Routes.MOVIE_DIARY) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = Routes.MOVIE_EDITOR,
+                    arguments = listOf(navArgument("movieId") { type = NavType.LongType })
+                ) { entry ->
+                    val movieId = entry.arguments?.getLong("movieId") ?: 0L
+                    val existingMovie = if (movieId > 0L) state.personalMovies.firstOrNull { it.id == movieId } else null
+                    ManualMovieStudioScreen(
+                        existingMovie = existingMovie,
+                        onSave = { id, title, orig, lang, year, runtime, genres, overview, director, uri, removePoster, watched, watchlist, fav, rating, review, quote, watchDate ->
+                            viewModel.saveManualMovie(
+                                id = id,
+                                title = title,
+                                originalTitle = orig,
+                                originalLanguage = lang,
+                                year = year,
+                                runtimeMinutes = runtime,
+                                genresCsv = genres,
+                                overview = overview,
+                                director = director,
+                                posterUri = uri,
+                                removeExistingPoster = removePoster,
+                                isWatched = watched,
+                                isWatchlist = watchlist,
+                                isFavorite = fav,
+                                rating = rating,
+                                review = review,
+                                shortQuote = quote,
+                                watchedDateMillis = watchDate,
+                                onDone = { savedId ->
+                                    if (id == 0L && savedId > 0L) {
+                                        navController.popBackStack()
+                                        navController.navigate(Routes.movieDetail(savedId))
+                                    } else {
+                                        navController.popBackStack()
+                                    }
+                                }
+                            )
+                        },
+                        onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = Routes.MOVIE_DETAIL,
+                    arguments = listOf(navArgument("movieId") { type = NavType.LongType })
+                ) { entry ->
+                    val movieId = entry.arguments?.getLong("movieId") ?: 0L
+                    val movie = state.personalMovies.firstOrNull { it.id == movieId }
+                    MovieDetailScreen(
+                        movie = movie,
+                        diaryEntries = state.movieDiaryEntries,
+                        collections = state.collections,
+                        onUpdateMovie = { viewModel.updatePersonalMovie(it) },
+                        onLogDiary = { id, date, rating, note, rewatch ->
+                            viewModel.logMovieDiaryEntry(id, date, rating, note, rewatch)
+                        },
+                        onDeleteDiaryEntry = { viewModel.deleteMovieDiaryEntry(it) },
+                        onAddToCollection = { colId, m -> viewModel.addMovieToCustomCollection(colId, m) },
+                        onEditMovie = { id -> navController.navigate(Routes.movieEditor(id)) },
+                        onDeleteMovie = { m ->
+                            viewModel.deletePersonalMovie(m) {
+                                navController.popBackStack()
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.MOVIE_DIARY) {
+                    MovieDiaryScreen(
+                        movies = state.personalMovies,
+                        diaryEntries = state.movieDiaryEntries,
+                        onOpenMovieDetail = { id -> navController.navigate(Routes.movieDetail(id)) },
+                        onDeleteDiaryEntry = { viewModel.deleteMovieDiaryEntry(it) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.COLLECTIONS_HUB) {
+                    PersonalCollectionsHubScreen(
+                        state = state,
+                        collectionMetas = state.collectionMetas,
+                        collectionEngineItems = state.collectionEngineItems,
+                        onOpenMoviesCatalog = { navController.navigate(Routes.MOVIES_CATALOG) },
+                        onOpenLibrarySection = { sec -> navController.navigate(Routes.librarySection(sec)) },
+                        onOpenCollectionDetail = { id -> navController.navigate(Routes.collectionDetail(id)) },
+                        onCreateCategorizedCollection = { title, desc, cat, uri ->
+                            viewModel.createCategorizedCollection(title, desc, cat, uri)
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.DREAM_WALL) {
+                    DreamWallScreen(
+                        items = state.dreamWallItems,
+                        onSaveItem = { id, title, desc, reason, notes, type, target, unlock, status, uri, removePhoto, onSaved ->
+                            viewModel.saveDreamWallItem(
+                                id = id,
+                                title = title,
+                                description = desc,
+                                reason = reason,
+                                personalNotes = notes,
+                                paperType = type,
+                                targetTimeLabel = target,
+                                unlockDateMillis = unlock,
+                                status = status,
+                                newPhotoUri = uri,
+                                removeExistingPhoto = removePhoto,
+                                onSaved = onSaved
+                            )
+                        },
+                        onChangeStatus = { id, status ->
+                            viewModel.updateDreamWallStatus(id, status)
+                        },
+                        onDeleteItem = { id, onDeleted ->
+                            viewModel.deleteDreamWallItem(id, onDeleted)
+                        },
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -543,7 +806,9 @@ fun UniverseApp(
                                 navController.popBackStack()
                             }
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        authorName = state.profile.displayName.ifBlank { "Kamu" },
+                        authorAvatarPath = state.profile.avatarPath
                     )
                 }
 
@@ -580,8 +845,12 @@ fun UniverseApp(
                     arguments = listOf(navArgument("mediaId") { type = NavType.LongType })
                 ) { entry ->
                     val mediaId = entry.arguments?.getLong("mediaId") ?: 0L
-                    val item = (state.photos + state.videos).firstOrNull { it.id == mediaId }
-                    val archiveItems = if (item?.type == MediaTypes.VIDEO) state.videos else state.photos
+                    val item = (state.photos + state.videos + state.audioItems).firstOrNull { it.id == mediaId }
+                    val archiveItems = when (item?.type) {
+                        MediaTypes.VIDEO -> state.videos
+                        MediaTypes.AUDIO -> state.audioItems
+                        else -> state.photos
+                    }
                     MediaDetailScreen(
                         item = item,
                         allArchiveItems = archiveItems,
@@ -677,65 +946,34 @@ fun UniverseApp(
                 ) { entry ->
                     val writingId = entry.arguments?.getLong("writingId") ?: 0L
                     val writing = (state.articles + state.notes).firstOrNull { it.id == writingId }
-                    if (writing != null && writing.type == WritingTypes.NOTE) {
-                        com.example.ui.canvas.FreeformNoteWorkspaceScreen(
-                            existingEntry = writing,
-                            noteFolders = state.noteFolders,
-                            onCopyImageUri = { uri -> viewModel.copyNoteImageUri(uri) },
-                            onAutosave = { id, type, title, subtitle, body, category, isFav, coverImgPath, coverConfigJson, collagesJson, folderId, tags, isPinned ->
-                                viewModel.autosaveWriting(
-                                    id = id,
-                                    type = type,
-                                    title = title,
-                                    subtitle = subtitle,
-                                    body = body,
-                                    category = category,
-                                    isFavorite = isFav,
-                                    coverImagePath = coverImgPath,
-                                    coverConfigJson = coverConfigJson,
-                                    collagesJson = collagesJson,
-                                    folderId = folderId,
-                                    tags = tags,
-                                    isPinned = isPinned
-                                )
-                            },
-                            onDelete = { w ->
-                                viewModel.deleteWriting(w) {
-                                    navController.popBackStack()
-                                }
-                            },
-                            onBack = { navController.popBackStack() }
-                        )
-                    } else {
-                        ArticleReaderScreen(
-                            article = writing,
-                            profile = state.profile,
-                            isSharedWithLunari = sharedPageContext.hasUserConsent &&
-                                sharedPageContext.sourceType == "article" &&
-                                sharedPageContext.title == (writing?.title ?: ""),
-                            onToggleShareWithLunari = { enabled, title, excerpt ->
-                                viewModel.setSharedPageContextConsent(
-                                    enabled = enabled,
-                                    sourceType = "article",
-                                    title = title,
-                                    url = "",
-                                    excerpt = excerpt
-                                )
-                            },
-                            onMarkViewed = { viewModel.markArticleViewed(it) },
-                            onEdit = { id ->
-                                val type = writing?.type ?: WritingTypes.ARTICLE
-                                navController.navigate(Routes.writingEditor(type, id))
-                            },
-                            onToggleFavorite = { viewModel.toggleWritingFavorite(it) },
-                            onDelete = { w ->
-                                viewModel.deleteWriting(w) {
-                                    navController.popBackStack()
-                                }
-                            },
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
+                    ArticleReaderScreen(
+                        article = writing,
+                        profile = state.profile,
+                        isSharedWithLunari = sharedPageContext.hasUserConsent &&
+                            sharedPageContext.sourceType == "article" &&
+                            sharedPageContext.title == (writing?.title ?: ""),
+                        onToggleShareWithLunari = { enabled, title, excerpt ->
+                            viewModel.setSharedPageContextConsent(
+                                enabled = enabled,
+                                sourceType = "article",
+                                title = title,
+                                url = "",
+                                excerpt = excerpt
+                            )
+                        },
+                        onMarkViewed = { viewModel.markArticleViewed(it) },
+                        onEdit = { id ->
+                            val type = writing?.type ?: WritingTypes.ARTICLE
+                            navController.navigate(Routes.writingEditor(type, id))
+                        },
+                        onToggleFavorite = { viewModel.toggleWritingFavorite(it) },
+                        onDelete = { w ->
+                            viewModel.deleteWriting(w) {
+                                navController.popBackStack()
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
                 }
 
                 composable(
@@ -785,18 +1023,9 @@ fun UniverseApp(
                         onOpenMedia = { id -> navController.navigate(Routes.mediaDetail(id)) },
                         onOpenArticle = { id -> navController.navigate(Routes.articleReader(id)) },
                         onOpenJournal = { id -> navController.navigate(Routes.journalDetail(id)) },
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-
-                composable(Routes.SKETCHBOOK) {
-                    SketchbookScreen(
-                        isBusy = state.isBusy,
-                        onSaveSketch = { title, note, bitmap ->
-                            viewModel.saveSketch(title, note, bitmap) {
-                                navController.popBackStack()
-                            }
-                        },
+                        onOpenMovie = { id -> navController.navigate(Routes.movieDetail(id)) },
+                        onAddMovieToCollection = { cId, movie -> viewModel.addMovieToCustomCollection(cId, movie) },
+                        onRemoveEngineItem = { itemId -> viewModel.removeCollectionEngineItem(itemId) },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -806,6 +1035,28 @@ fun UniverseApp(
                     arguments = listOf(navArgument("section") { type = NavType.StringType })
                 ) { entry ->
                     val section = entry.arguments?.getString("section") ?: LibrarySections.JOURNAL
+                    if (section == LibrarySections.FILMS) {
+                        MoviesCatalogScreen(
+                            movies = state.personalMovies,
+                            diaryEntries = state.movieDiaryEntries,
+                            onOpenMovieDetail = { id -> navController.navigate(Routes.movieDetail(id)) },
+                            onAddMovie = { navController.navigate(Routes.movieEditor(0L)) },
+                            onOpenDiary = { navController.navigate(Routes.MOVIE_DIARY) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    } else if (section == LibrarySections.WEB_CLIPS) {
+                        WebClipArchiveScreen(
+                            webClipNotes = state.webClipNotes,
+                            webClipFolders = state.webClipFolders,
+                            onOpenClipDetail = { id -> navController.navigate(Routes.webClipDetail(id)) },
+                            onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
+                            onCreateFolder = { name -> viewModel.saveWebExploreFolder(name = name) },
+                            onDeleteFolder = { id -> viewModel.deleteWebExploreFolder(id) },
+                            onToggleFavorite = { viewModel.toggleWritingFavorite(it) },
+                            onDeleteClip = { viewModel.deleteWriting(it) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    } else {
                     LibrarySectionScreen(
                         section = section,
                         state = state,
@@ -818,8 +1069,6 @@ fun UniverseApp(
                         onOpenArticleReader = { id -> navController.navigate(Routes.articleReader(id)) },
                         onOpenCollectionEditor = { id -> navController.navigate(Routes.collectionEditor(id)) },
                         onOpenCollectionDetail = { id -> navController.navigate(Routes.collectionDetail(id)) },
-                        onOpenSketchbook = { navController.navigate(Routes.SKETCHBOOK) },
-                        onDeleteSketch = { viewModel.deleteSketch(it) },
                         onSaveTimelineEvent = { id, title, desc, dateMillis, cat, uri ->
                             viewModel.saveTimelineEvent(id, title, desc, dateMillis, cat, uri)
                         },
@@ -847,8 +1096,44 @@ fun UniverseApp(
                         onUpdateMediaMetadata = { m, title, desc, tags, colId, isFav, orientation ->
                             viewModel.updateMediaMetadata(m, title, desc, tags, colId, isFav, orientation)
                         },
-                        onDeleteMedia = { m -> viewModel.deleteMedia(m) }
+                        onDeleteMedia = { m -> viewModel.deleteMedia(m) },
+                        onUploadMusic = { audioUri, coverUri, title, artist, tags, colId, isFav, onDone ->
+                            viewModel.uploadMusicTrack(
+                                audioUri = audioUri,
+                                coverUri = coverUri,
+                                title = title,
+                                artistOrNotes = artist,
+                                tags = tags,
+                                collectionId = colId,
+                                isFavorite = isFav,
+                                onDone = onDone
+                            )
+                        },
+                        onUpdateMusicCover = { item, coverUri, onDone ->
+                            viewModel.updateMusicCover(item, coverUri, onDone)
+                        },
+                        onReplaceMusicAudio = { item, audioUri, onDone ->
+                            viewModel.replaceMusicAudio(item, audioUri, onDone)
+                        },
+                        externalMusicController = musicController,
+                        onRequestPlayMusic = requestPlayWithNotificationHint,
+                        onOpenBook = { key -> navController.navigate(Routes.bookDetail(key)) },
+                        onImportPdfBook = { uri, title -> viewModel.importPdfBook(uri, title) },
+                        onSavePlaceMemory = { id, title, city, meaning, mood, dateMillis, mediaDrafts, isFav, onDone ->
+                            viewModel.savePlaceMemory(
+                                id = id,
+                                title = title,
+                                cityOrRegion = city,
+                                meaningNotes = meaning,
+                                moodOrTag = mood,
+                                visitDateMillis = dateMillis,
+                                mediaDrafts = mediaDrafts,
+                                isFavorite = isFav,
+                                onDone = onDone
+                            )
+                        }
                     )
+                    }
                 }
 
                 composable(
@@ -907,6 +1192,8 @@ fun UniverseApp(
                     KnowledgeBrowserScreen(
                         initialUrl = initialUrl,
                         bookmarks = state.webBookmarks,
+                        webClipNotes = state.webClipNotes,
+                        webClipFolders = state.webClipFolders,
                         isPageSharedWithLunari = sharedPageContext.hasUserConsent && sharedPageContext.sourceType == "browser",
                         isLiveCallActive = liveCallState.isCallActive,
                         onToggleShareWithLunari = { enabled, title, url, excerpt ->
@@ -943,6 +1230,72 @@ fun UniverseApp(
                                 category = category
                             )
                         },
+                        onSaveNewWebClip = { title, selectedText, sourceTitle, sourceUrl, folderId, coverUri ->
+                            viewModel.saveNewWebClipNote(
+                                title = title,
+                                selectedText = selectedText,
+                                sourceTitle = sourceTitle,
+                                sourceUrl = sourceUrl,
+                                folderId = folderId,
+                                coverImageUri = coverUri
+                            )
+                        },
+                        onAppendToWebClip = { noteId, selectedText, sourceTitle, sourceUrl ->
+                            viewModel.appendToWebClipNote(
+                                noteId = noteId,
+                                selectedText = selectedText,
+                                sourceTitle = sourceTitle,
+                                sourceUrl = sourceUrl
+                            )
+                        },
+                        onCreateWebClipFolder = { name -> viewModel.saveWebExploreFolder(name = name) },
+                        onOpenWebClipsArchive = { navController.navigate(Routes.WEB_CLIP_ARCHIVE) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.WEB_CLIP_ARCHIVE) {
+                    WebClipArchiveScreen(
+                        webClipNotes = state.webClipNotes,
+                        webClipFolders = state.webClipFolders,
+                        onOpenClipDetail = { id -> navController.navigate(Routes.webClipDetail(id)) },
+                        onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
+                        onCreateFolder = { name -> viewModel.saveWebExploreFolder(name = name) },
+                        onDeleteFolder = { id -> viewModel.deleteWebExploreFolder(id) },
+                        onToggleFavorite = { viewModel.toggleWritingFavorite(it) },
+                        onDeleteClip = { viewModel.deleteWriting(it) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = Routes.WEB_CLIP_DETAIL,
+                    arguments = listOf(navArgument("clipId") { type = NavType.LongType })
+                ) { entry ->
+                    val clipId = entry.arguments?.getLong("clipId") ?: 0L
+                    val clip = state.webClipNotes.firstOrNull { it.id == clipId }
+                    WebClipDetailScreen(
+                        clip = clip,
+                        webClipFolders = state.webClipFolders,
+                        onUpdateWebClip = { note, title, body, folderId, coverUri, removeCover, highlightsJson ->
+                            viewModel.updateWebClipNote(
+                                note = note,
+                                title = title,
+                                body = body,
+                                folderId = folderId,
+                                coverImageUri = coverUri,
+                                removeCover = removeCover,
+                                highlightsJson = highlightsJson
+                            )
+                        },
+                        onCreateFolder = { name -> viewModel.saveWebExploreFolder(name = name) },
+                        onToggleFavorite = { viewModel.toggleWritingFavorite(it) },
+                        onDeleteClip = { w ->
+                            viewModel.deleteWriting(w) {
+                                navController.popBackStack()
+                            }
+                        },
+                        onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -951,13 +1304,31 @@ fun UniverseApp(
                     route = Routes.EXPLORE_DETAIL,
                     arguments = listOf(navArgument("topicId") { type = NavType.StringType })
                 ) { entry ->
-                    val topicId = entry.arguments?.getString("topicId") ?: ""
-                    val topic = ExploreCatalog.allTopics.firstOrNull { it.id == topicId }
-                    ExploreDetailScreen(
-                        topic = topic,
-                        onBack = { navController.popBackStack() },
-                        onOpenBrowser = { query -> navController.navigate(Routes.browser(query)) }
-                    )
+                    val topicId = android.net.Uri.decode(entry.arguments?.getString("topicId") ?: "")
+                    if (topicId.startsWith("iman:")) {
+                        val imanTopicId = topicId.removePrefix("iman:").ifBlank { null }
+                        com.example.ui.screens.iman.BelajarIslamGalleryRouteEntry(
+                            initialTopicId = imanTopicId,
+                            onBack = { navController.popBackStack() },
+                            onAskLunariAboutTopic = { title, ref ->
+                                viewModel.updateAiInputDraft(
+                                    "Bantu saya memahami materi \"$title\" (rujukan: $ref) dengan bahasa sederhana dan sertakan sumber jika mengutip. Jika ada perbedaan pendapat ulama, jelaskan dengan tenang."
+                                )
+                                viewModel.openAiAssistant()
+                            },
+                            onOpenQuranExplore = {
+                                navController.popBackStack()
+                                navigateTab(Routes.EXPLORE)
+                            }
+                        )
+                    } else {
+                        val topic = ExploreCatalog.allTopics.firstOrNull { it.id == topicId }
+                        ExploreDetailScreen(
+                            topic = topic,
+                            onBack = { navController.popBackStack() },
+                            onOpenBrowser = { query -> navController.navigate(Routes.browser(query)) }
+                        )
+                    }
                 }
 
                 composable(
@@ -1007,6 +1378,16 @@ fun UniverseApp(
                             )
                         },
                         onDeleteUserBook = { viewModel.deleteCuratedItem(it) },
+                        onSaveQuoteAsNote = { title, body, category ->
+                            viewModel.saveWriting(
+                                id = 0L,
+                                type = WritingTypes.NOTE,
+                                title = title,
+                                subtitle = "",
+                                body = body,
+                                category = category
+                            )
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1100,6 +1481,17 @@ fun UniverseApp(
                         onOpenBackup = { navController.navigate(Routes.BACKUP_RESTORE) },
                         onOpenThemeStudio = { navController.navigate(Routes.THEME_STUDIO) },
                         onOpenLunariStudio = { navController.navigate(Routes.LUNARI_STUDIO) },
+                        onOpenWidgetsHub = { navController.navigate(Routes.WIDGETS_SETTINGS) },
+                        onBack = { navController.popBackStack() },
+                        activeThemeId = themeStudioState.activeThemeId,
+                        onSelectAppTheme = { viewModel.applyTheme(it) }
+                    )
+                }
+
+                composable(Routes.WIDGETS_SETTINGS) {
+                    WidgetsHubScreen(
+                        state = state,
+                        onShowMessage = { msg -> viewModel.emitFeedback(UiFeedback.Success(msg)) },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1116,6 +1508,7 @@ fun UniverseApp(
                         onDeleteCustomTheme = { viewModel.deleteCustomTheme(it) },
                         onResetThemes = { viewModel.resetThemeStudio() },
                         onCopyCustomImage = { uri -> viewModel.copyThemeBackgroundImage(uri) },
+                        onCopyCustomImageResult = { uri -> viewModel.copyThemeBackgroundImageResult(uri) },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1125,6 +1518,14 @@ fun UniverseApp(
                         savedCustomization = lunariCustomization,
                         onApplyCustomization = { viewModel.updateLunariCustomization(it) },
                         onResetCustomization = { viewModel.resetLunariCustomization() },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.LUNARI_CHESS) {
+                    com.example.chess.LunariChessArenaScreen(
+                        playerName = state.profile.displayName.ifBlank { "Kamu" },
+                        playerAvatarPath = state.profile.avatarPath,
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -1163,236 +1564,11 @@ fun UniverseApp(
                         onMicPermissionDenied = { viewModel.onLiveCallMicPermissionDenied() }
                     )
                 }
-
-                composable(Routes.SCHOOL_HUB) {
-                    SchoolHubScreen(
-                        universeState = state,
-                        learningState = learningState,
-                        onBack = { navController.popBackStack() },
-                        onOpenPlanner = { navController.navigate(Routes.SCHOOL_PLANNER) },
-                        onOpenCornellList = { subjectId -> navController.navigate(Routes.cornellList(subjectId)) },
-                        onOpenCornellEditor = { noteId, subjectId -> navController.navigate(Routes.cornellEditor(noteId, subjectId)) },
-                        onOpenArchive = { subjectId -> navController.navigate(Routes.learningArchive(subjectId)) },
-                        onOpenBookReader = { bookKey ->
-                            val model = resolveReadableBook(bookKey, state.curatedItems)
-                            if (model?.isPdf == true) {
-                                navController.navigate(Routes.pdfReader(bookKey, model.title))
-                            } else {
-                                navController.navigate(Routes.bookDetail(bookKey))
-                            }
-                        },
-                        onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
-                        onOpenLunariChat = { viewModel.openAiAssistant() },
-                        onSwitchAccount = { accId, pin -> viewModel.switchLearningAccount(accId, pin) },
-                        onCreateAccount = { name, handle, year, grade, pin ->
-                            viewModel.createLearningAccount(name, handle, year, grade, pin)
-                        },
-                        onDeleteAccount = { accId -> viewModel.deleteLearningAccount(accId) },
-                        onAddSubject = { name, code, teacher, room, colorHex ->
-                            viewModel.saveLearningSubject(0L, name, code, teacher, room, colorHex)
-                        },
-                        onGenerateAssessment = { subjectId, level, topic ->
-                            viewModel.generateLearningAssessment(subjectId, level, topic)
-                        },
-                        onUpdateAssessmentScore = { assessment, score ->
-                            viewModel.updateAssessmentScore(assessment, score)
-                        },
-                        onDeleteAssessment = { id -> viewModel.deleteLearningAssessment(id) },
-                        onAskAcademicTutor = { question -> viewModel.askAcademicTutor(question) }
-                    )
-                }
-
-                composable(Routes.SCHOOL_PLANNER) {
-                    SchoolPlannerScreen(
-                        learningState = learningState,
-                        onBack = { navController.popBackStack() },
-                        onSaveSubject = { id, name, code, teacher, room, color ->
-                            viewModel.saveLearningSubject(id, name, code, teacher, room, color)
-                        },
-                        onDeleteSubject = { id -> viewModel.deleteLearningSubject(id) },
-                        onSaveTimetableSlot = { id, subjId, day, label, startMin, endMin, room, teacher, remindMin, remindOn ->
-                            viewModel.saveTimetableSlot(
-                                id = id,
-                                subjectId = subjId,
-                                dayOfWeek = day,
-                                periodLabel = label,
-                                startMinutes = startMin,
-                                endMinutes = endMin,
-                                roomOverride = room,
-                                teacherOverride = teacher,
-                                reminderMinutesBefore = remindMin,
-                                reminderEnabled = remindOn
-                            )
-                        },
-                        onMoveSlot = { day, slotId, moveUp -> viewModel.moveTimetableSlot(day, slotId, moveUp) },
-                        onDeleteSlot = { slotId -> viewModel.deleteTimetableSlot(slotId) },
-                        onSaveAcademicEvent = { id, subjId, type, title, desc, startMs, remindMin, remindOn ->
-                            viewModel.saveAcademicEvent(id, subjId, type, title, desc, startMs, remindMin, remindOn)
-                        },
-                        onToggleEventCompleted = { ev -> viewModel.toggleAcademicEventCompleted(ev) },
-                        onDeleteEvent = { id -> viewModel.deleteAcademicEvent(id) },
-                        onOpenCornellForSubject = { subjId -> navController.navigate(Routes.cornellList(subjId)) },
-                        onSendTestNotification = { viewModel.sendTestAcademicNotification() }
-                    )
-                }
-
-                composable(
-                    route = Routes.CORNELL_LIST,
-                    arguments = listOf(
-                        navArgument("subjectId") {
-                            type = NavType.LongType
-                            defaultValue = 0L
-                        }
-                    )
-                ) { entry ->
-                    val subjectId = entry.arguments?.getLong("subjectId") ?: 0L
-                    CornellNotesListScreen(
-                        learningState = learningState,
-                        initialSubjectId = subjectId,
-                        onBack = { navController.popBackStack() },
-                        onOpenEditor = { noteId, subjId ->
-                            navController.navigate(Routes.cornellEditor(noteId, subjId))
-                        },
-                        onToggleFavorite = { note -> viewModel.toggleCornellFavorite(note) },
-                        onDeleteNote = { id -> viewModel.deleteCornellNote(id) },
-                        onTogglePin = { note -> viewModel.toggleCornellPin(note) }
-                    )
-                }
-
-                composable(
-                    route = Routes.CORNELL_EDITOR,
-                    arguments = listOf(
-                        navArgument("noteId") { type = NavType.LongType },
-                        navArgument("subjectId") {
-                            type = NavType.LongType
-                            defaultValue = 0L
-                        }
-                    )
-                ) { entry ->
-                    val noteId = entry.arguments?.getLong("noteId") ?: 0L
-                    val subjectId = entry.arguments?.getLong("subjectId") ?: 0L
-                    val existing = learningState.cornellNotes.firstOrNull { it.id == noteId }
-                    CornellEditorScreen(
-                        existingNote = existing,
-                        initialSubjectId = subjectId,
-                        academicYearDefault = learningState.activeAccount.academicYear,
-                        subjects = learningState.subjects,
-                        isGeneratingAiAssist = learningState.isGeneratingCornellAssist,
-                        onBack = { navController.popBackStack() },
-                        onSaveAttachmentUri = { uri -> viewModel.copyCornellAttachment(uri) },
-                        onRequestAiAssist = { subjName, title, notesText ->
-                            viewModel.requestCornellAiAssist(subjName, title, notesText)
-                        },
-                        onSaveNote = { id, subjId, year, title, topic, cue, notes, manualSum, aiSum, attachments, isFav ->
-                            viewModel.saveCornellNote(
-                                id = id,
-                                subjectId = subjId,
-                                academicYear = year,
-                                title = title,
-                                topic = topic,
-                                cueText = cue,
-                                notesText = notes,
-                                manualSummary = manualSum,
-                                aiSummary = aiSum,
-                                attachmentPaths = attachments,
-                                isFavorite = isFav
-                            ) {
-                                navController.popBackStack()
-                            }
-                        },
-                        onCopyMultipleUris = { uris -> viewModel.copyCornellAttachments(uris) },
-                        onSaveNoteRich = { id, subjId, year, title, topic, cue, notes, manualSum, aiSum, attachments, isFav, coverImgPath, coverConfigJson, collagesJson, cueHighlightsJson, folderName, isPinned ->
-                            viewModel.saveCornellNote(
-                                id = id,
-                                subjectId = subjId,
-                                academicYear = year,
-                                title = title,
-                                topic = topic,
-                                cueText = cue,
-                                notesText = notes,
-                                manualSummary = manualSum,
-                                aiSummary = aiSum,
-                                attachmentPaths = attachments,
-                                isFavorite = isFav,
-                                coverImagePath = coverImgPath,
-                                coverConfigJson = coverConfigJson,
-                                collagesJson = collagesJson,
-                                cueHighlightsJson = cueHighlightsJson,
-                                folderName = folderName,
-                                isPinned = isPinned
-                            ) {
-                                navController.popBackStack()
-                            }
-                        },
-                        onAutosave = { id, subjId, year, title, topic, cue, notes, manualSum, aiSum, attachments, isFav, coverImgPath, coverConfigJson, collagesJson, cueHighlightsJson, folderName, isPinned ->
-                            viewModel.autosaveCornellNote(
-                                id = id,
-                                subjectId = subjId,
-                                academicYear = year,
-                                title = title,
-                                topic = topic,
-                                cueText = cue,
-                                notesText = notes,
-                                manualSummary = manualSum,
-                                aiSummary = aiSum,
-                                attachmentPaths = attachments,
-                                isFavorite = isFav,
-                                coverImagePath = coverImgPath,
-                                coverConfigJson = coverConfigJson,
-                                collagesJson = collagesJson,
-                                cueHighlightsJson = cueHighlightsJson,
-                                folderName = folderName,
-                                isPinned = isPinned
-                            )
-                        }
-                    )
-                }
-
-                composable(
-                    route = Routes.LEARNING_ARCHIVE,
-                    arguments = listOf(
-                        navArgument("subjectId") {
-                            type = NavType.LongType
-                            defaultValue = 0L
-                        }
-                    )
-                ) { entry ->
-                    val subjectId = entry.arguments?.getLong("subjectId") ?: 0L
-                    SmartArchiveScreen(
-                        learningState = learningState,
-                        initialSubjectId = subjectId,
-                        onBack = { navController.popBackStack() },
-                        onUploadImageMaterial = { uri, type, subjId, folder, year ->
-                            viewModel.uploadImageLearningMaterial(uri, type, subjId, folder, year)
-                        },
-                        onUploadPdfMaterial = { uri, subjId, folder ->
-                            viewModel.uploadPdfLearningMaterial(uri, subjId, folder)
-                        },
-                        onSaveTextMaterial = { id, subjId, folder, year, title, topic, body, summary ->
-                            viewModel.saveTextLearningMaterial(id, subjId, folder, year, title, topic, body, summary)
-                        },
-                        onUpdateMaterialDetails = { mat, subjId, folder, title, topic, body, summary ->
-                            viewModel.updateLearningMaterialDetails(mat, subjId, folder, title, topic, body, summary)
-                        },
-                        onRunOcrOnMaterial = { mat -> viewModel.runOcrOnMaterial(mat) },
-                        onConfirmArchiveSuggestion = { suggestion -> viewModel.confirmArchiveSuggestion(suggestion) },
-                        onDismissArchiveSuggestion = { viewModel.dismissArchiveSuggestion() },
-                        onDeleteMaterial = { mat -> viewModel.deleteLearningMaterial(mat) },
-                        onOpenPdfFile = { path, title ->
-                            navController.navigate(Routes.pdfReader("direct_pdf_$path", title))
-                        },
-                        onConvertToCornell = { mat ->
-                            viewModel.convertMaterialToCornell(mat) { newId, subjId ->
-                                navController.navigate(Routes.cornellEditor(newId, subjId))
-                            }
-                        }
-                    )
-                }
             }
         }
     }
 
-        if (currentRoute != Routes.LUNARI_LIVE_CALL && (aiState.isOpen || !liveCallState.shouldShowFloatingBubble)) {
+        if (currentRoute != Routes.LUNARI_LIVE_CALL && !isDedicatedWritingScreen && (aiState.isOpen || !liveCallState.shouldShowFloatingBubble)) {
             AiCompanionFloatingOverlay(
                 state = aiState,
                 bottomInsetOffset = aiBottomOffset,
@@ -1404,6 +1580,8 @@ fun UniverseApp(
                 onTogglePopupExpanded = { viewModel.toggleAiPopupExpanded() },
                 onInputDraftChange = { viewModel.updateAiInputDraft(it) },
                 onSendMessage = { viewModel.sendAiMessage(it) },
+                onAttachImage = { viewModel.attachAiImage(it) },
+                onClearPendingImage = { viewModel.clearPendingAiImage() },
                 onCancelGeneration = { viewModel.cancelAiGeneration() },
                 onRetryLastPrompt = { viewModel.retryLastAiPrompt() },
                 onClearConversation = { viewModel.clearAiConversation() },
@@ -1425,11 +1603,30 @@ fun UniverseApp(
                 onOpenVoiceSettings = { viewModel.openVoiceSettings() },
                 onMessageCopied = {
                     viewModel.notifyAiMessageCopied()
+                },
+                onHideBubble = {
+                    viewModel.setFloatingBubbleHidden(true)
+                },
+                onShowBubble = {
+                    viewModel.setFloatingBubbleHidden(false)
+                },
+                sharedPageContext = sharedPageContext,
+                onToggleLunariView = {
+                    viewModel.toggleLunariViewEnabled()
+                },
+                onClearSharedPageContext = {
+                    viewModel.setSharedPageContextConsent(
+                        enabled = false,
+                        sourceType = "",
+                        title = "",
+                        url = "",
+                        excerpt = ""
+                    )
                 }
             )
         }
 
-        if (currentRoute != Routes.LUNARI_LIVE_CALL) {
+        if (currentRoute != Routes.LUNARI_LIVE_CALL && !isDedicatedWritingScreen) {
             LunariFloatingLiveBubbleOverlay(
                 state = liveCallState,
                 bottomInsetOffset = aiBottomOffset,

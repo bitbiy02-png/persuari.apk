@@ -2,9 +2,6 @@ package com.example.ui.canvas
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -26,6 +24,7 @@ import com.example.data.local.WritingTypes
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.LunariCoverStudioSheet
 import com.example.ui.components.LunariDocumentCodec
+import com.example.ui.components.rememberSafeImagePicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -150,10 +149,9 @@ fun FreeformNoteWorkspaceScreen(
         }
     }
 
-    val insertImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
+    val context = LocalContext.current
+    val insertImagePicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
             scope.launch {
                 val path = onCopyImageUri(uri)
                 if (!path.isNullOrBlank()) {
@@ -172,12 +170,19 @@ fun FreeformNoteWorkspaceScreen(
                     }
                 } else {
                     pendingReplaceImageId = null
+                    android.widget.Toast.makeText(
+                        context,
+                        "Gagal memuat gambar yang dipilih. Coba pilih gambar lain.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
                 }
             }
-        } else {
+        },
+        onError = { msg ->
             pendingReplaceImageId = null
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
         }
-    }
+    )
 
     if (showDeleteConfirm && existingEntry != null && onDelete != null) {
         ConfirmDeleteDialog(
@@ -335,9 +340,7 @@ fun FreeformNoteWorkspaceScreen(
             },
             onInsertImage = {
                 pendingReplaceImageId = null
-                insertImagePicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                insertImagePicker.launchGallery()
             },
             onInsertNoteCard = {
                 controller.addNoteCardElement(viewportSize = viewportSize, density = density)
@@ -357,15 +360,11 @@ fun FreeformNoteWorkspaceScreen(
             },
             onAddImage = {
                 pendingReplaceImageId = null
-                insertImagePicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                insertImagePicker.launchGallery()
             },
             onReplaceSelectedImage = {
                 pendingReplaceImageId = controller.selectedElementId
-                insertImagePicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                insertImagePicker.launchGallery()
             },
             onOpenImageCrop = { img -> cropTargetImage = img },
             onAddNoteCard = {

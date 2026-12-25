@@ -42,7 +42,7 @@ object Routes {
 
     // Explore Topic Reader
     const val EXPLORE_DETAIL = "explore_detail/{topicId}"
-    fun exploreDetail(topicId: String) = "explore_detail/$topicId"
+    fun exploreDetail(topicId: String) = "explore_detail/${android.net.Uri.encode(topicId)}"
 
     // Profile, Personalization & Backup
     const val PROFILE_EDIT = "profile_edit"
@@ -73,12 +73,31 @@ object Routes {
     // Dedicated Lunari Notes Dashboard inside PERSUARI
     const val NOTES_DASHBOARD = "notes_dashboard"
 
+    // Dedicated Web Exploration Clipping Archive & Reader (strictly separate from Original Notes)
+    const val WEB_CLIP_ARCHIVE = "web_clip_archive"
+    const val WEB_CLIP_DETAIL = "web_clip_detail/{clipId}"
+    fun webClipDetail(clipId: Long) = "web_clip_detail/$clipId"
+
     // Dedicated Lunari Real-Time Voice Call (Gemini Live API)
     const val LUNARI_LIVE_CALL = "lunari_live_call"
 
-    // Theme Studio & Lunari Character Customization
+    // Theme Studio, Lunari Character Customization & Persuari Widgets
     const val THEME_STUDIO = "theme_studio"
     const val LUNARI_STUDIO = "lunari_studio"
+    const val LUNARI_CHESS = "lunari_chess"
+    const val WIDGETS_SETTINGS = "widgets_settings"
+
+    // Personal Collection Engine (Ocean Blue Edition — Movies, Diary & Custom Collections)
+    const val MOVIES_CATALOG = "movies_catalog"
+    const val MOVIE_DETAIL = "movie_detail/{movieId}"
+    fun movieDetail(movieId: Long) = "movie_detail/$movieId"
+    const val MOVIE_EDITOR = "movie_editor/{movieId}"
+    fun movieEditor(movieId: Long = 0L) = "movie_editor/$movieId"
+    const val MOVIE_DIARY = "movie_diary"
+    const val COLLECTIONS_HUB = "collections_hub"
+
+    // My Little Dream Wall (Upgraded Personal Wishlist)
+    const val DREAM_WALL = "dream_wall"
 
     // School & Learning Ecosystem
     const val SCHOOL_HUB = "school_hub"
@@ -97,6 +116,7 @@ object Routes {
 object LibrarySections {
     const val PHOTOS = "PHOTOS"
     const val VIDEOS = "VIDEOS"
+    const val MUSIC = "MUSIC"
     const val JOURNAL = "JOURNAL"
     const val ARTICLES = "ARTICLES"
     const val NOTES = "NOTES"
@@ -111,4 +131,5 @@ object LibrarySections {
     const val FUTURE_SELF = "FUTURE_SELF"
     const val PRODUCTIVITY = "PRODUCTIVITY"
     const val BOOKMARKS = "BOOKMARKS"
+    const val WEB_CLIPS = "WEB_CLIPS"
 }

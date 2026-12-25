@@ -237,6 +237,7 @@ class LearningAiService {
             """.trimIndent()
 
             val payload = content("user") { text(prompt) }
+            com.example.ai.AppCheckConfig.awaitValidToken(forceRefresh = false)
             val models = listOf(
                 PRIMARY_MODEL to ThinkingLevel.LOW,
                 FALLBACK_MODEL to ThinkingLevel.MINIMAL
@@ -280,6 +281,7 @@ class LearningAiService {
         contentBuilder: () -> com.google.firebase.ai.type.Content
     ): String {
         val payload = contentBuilder()
+        com.example.ai.AppCheckConfig.awaitValidToken(forceRefresh = false)
         val models = listOf(
             PRIMARY_MODEL to ThinkingLevel.LOW,
             FALLBACK_MODEL to ThinkingLevel.MINIMAL

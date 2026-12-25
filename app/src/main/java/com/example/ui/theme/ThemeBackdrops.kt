@@ -134,6 +134,10 @@ fun PresetIllustrationLayer(
                         ThemeIllustrationId.LAVENDER_MIST -> drawLavenderDreamIllustration(w, h, theme)
                         ThemeIllustrationId.OCEAN_GLASS -> drawOceanGlassIllustration(w, h, theme)
                         ThemeIllustrationId.FOREST_CANOPY -> drawForestMemoriesIllustration(w, h, theme)
+                        ThemeIllustrationId.CLOUD_BLUE -> drawCloudBlueIllustration(w, h)
+                        ThemeIllustrationId.BLUSH_PINK -> drawBlushPinkIllustration(w, h)
+                        ThemeIllustrationId.CLOUD_PINK_BLUE -> drawCloudPinkBlueIllustration(w, h)
+                        ThemeIllustrationId.CLOUD_YELLOW_BLUE -> drawCloudYellowBlueIllustration(w, h)
                     }
                 }
             }
@@ -437,3 +441,207 @@ private fun DrawScope.drawForestMemoriesIllustration(
     }
     drawPath(ridge, color = Color(0xFF07130D).copy(alpha = 0.60f))
 }
+
+private fun DrawScope.drawCloudBlueIllustration(
+    w: Float,
+    h: Float
+) {
+    // Clean airy sky-blue pastel gradient matching the reference mockup
+    drawRect(
+        brush = Brush.verticalGradient(
+            0.0f to Color(0xFFB3CAF0),
+            0.34f to Color(0xFFC2D7F4),
+            0.72f to Color(0xFFD0E1F7),
+            1.0f to Color(0xFFDCE8F8)
+        )
+    )
+    // Whisper-soft daylight bloom at upper-left behind display title
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
+            center = Offset(w * 0.22f, h * 0.14f),
+            radius = w * 0.72f
+        ),
+        center = Offset(w * 0.22f, h * 0.14f),
+        radius = w * 0.72f
+    )
+    // Gentle misty cloud veil near bottom
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFEEF5FD).copy(alpha = 0.50f), Color.Transparent),
+            center = Offset(w * 0.80f, h * 0.86f),
+            radius = w * 0.75f
+        ),
+        center = Offset(w * 0.80f, h * 0.86f),
+        radius = w * 0.75f
+    )
+}
+
+private fun DrawScope.drawBlushPinkIllustration(
+    w: Float,
+    h: Float
+) {
+    // Dreamy blush-lilac top fading through rose-petal mid into warm creamy blush bottom
+    drawRect(
+        brush = Brush.verticalGradient(
+            0.0f to Color(0xFFECD7E5),
+            0.24f to Color(0xFFEBAFC7),
+            0.52f to Color(0xFFE49CB9),
+            0.78f to Color(0xFFEEDBE4),
+            1.0f to Color(0xFFF3ECEF)
+        )
+    )
+    // Soft warm sunrise sheen behind hero header
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFF4F7).copy(alpha = 0.36f), Color.Transparent),
+            center = Offset(w * 0.28f, h * 0.16f),
+            radius = w * 0.68f
+        ),
+        center = Offset(w * 0.28f, h * 0.16f),
+        radius = w * 0.68f
+    )
+    // Gentle apricot-blush undertone near lower-right for warmth matching the mockup
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFF6D9CB).copy(alpha = 0.30f), Color.Transparent),
+            center = Offset(w * 0.78f, h * 0.70f),
+            radius = w * 0.65f
+        ),
+        center = Offset(w * 0.78f, h * 0.70f),
+        radius = w * 0.65f
+    )
+}
+
+private fun DrawScope.drawCloudPinkBlueIllustration(
+    w: Float,
+    h: Float
+) {
+    // Balanced multi-stop gradient visibly blending pastel rose pink, airy cloud white, and sky blue
+    drawRect(
+        brush = Brush.linearGradient(
+            0.0f to Color(0xFFF3BBD6),
+            0.26f to Color(0xFFEBD1EA),
+            0.48f to Color(0xFFF5F4FB),
+            0.70f to Color(0xFFBBD8FC),
+            1.0f to Color(0xFF9BC8FA),
+            start = Offset(0f, 0f),
+            end = Offset(w, h)
+        )
+    )
+    // Soft rose-pink cloud bloom upper-left
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFCEE5).copy(alpha = 0.62f), Color.Transparent),
+            center = Offset(w * 0.16f, h * 0.16f),
+            radius = w * 0.70f
+        ),
+        center = Offset(w * 0.16f, h * 0.16f),
+        radius = w * 0.70f
+    )
+    // Soft sky-blue cloud bloom upper-right so blue is clearly present even in upper viewport
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF9ACAFC).copy(alpha = 0.56f), Color.Transparent),
+            center = Offset(w * 0.88f, h * 0.24f),
+            radius = w * 0.68f
+        ),
+        center = Offset(w * 0.88f, h * 0.24f),
+        radius = w * 0.68f
+    )
+    // Airy cloud-white veil bridging pink and blue cleanly
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.42f), Color.Transparent),
+            center = Offset(w * 0.48f, h * 0.46f),
+            radius = w * 0.68f
+        ),
+        center = Offset(w * 0.48f, h * 0.46f),
+        radius = w * 0.68f
+    )
+    // Rich pastel sky-blue glow lower-left & lower-right
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF94C5FB).copy(alpha = 0.64f), Color.Transparent),
+            center = Offset(w * 0.72f, h * 0.82f),
+            radius = w * 0.82f
+        ),
+        center = Offset(w * 0.72f, h * 0.82f),
+        radius = w * 0.82f
+    )
+}
+
+private fun DrawScope.drawCloudYellowBlueIllustration(
+    w: Float,
+    h: Float
+) {
+    // Predominantly crisp white canvas with whisper-soft butter-yellow and sky-blue cloud edges
+    drawRect(
+        brush = Brush.verticalGradient(
+            0.0f to Color(0xFFFFFFFF),
+            0.48f to Color(0xFFFCFDFF),
+            0.82f to Color(0xFFF3F8FF),
+            1.0f to Color(0xFFEAF3FF)
+        )
+    )
+    // Soft sunlight yellow cloud bloom at upper-left
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFEA98).copy(alpha = 0.56f),
+                Color(0xFFFFF5CA).copy(alpha = 0.28f),
+                Color.Transparent
+            ),
+            center = Offset(w * 0.16f, h * 0.14f),
+            radius = w * 0.66f
+        ),
+        center = Offset(w * 0.16f, h * 0.14f),
+        radius = w * 0.66f
+    )
+    // Gentle sky-blue cloud bloom at upper-right
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFB5DAFF).copy(alpha = 0.52f),
+                Color(0xFFD9ECFF).copy(alpha = 0.26f),
+                Color.Transparent
+            ),
+            center = Offset(w * 0.86f, h * 0.20f),
+            radius = w * 0.62f
+        ),
+        center = Offset(w * 0.86f, h * 0.20f),
+        radius = w * 0.62f
+    )
+    // Soft warm-yellow wisp lower-left
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFF0B2).copy(alpha = 0.42f), Color.Transparent),
+            center = Offset(w * 0.20f, h * 0.78f),
+            radius = w * 0.58f
+        ),
+        center = Offset(w * 0.20f, h * 0.78f),
+        radius = w * 0.58f
+    )
+    // Airy pastel blue mist lower-right
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFAAD2FF).copy(alpha = 0.50f), Color.Transparent),
+            center = Offset(w * 0.82f, h * 0.84f),
+            radius = w * 0.68f
+        ),
+        center = Offset(w * 0.82f, h * 0.84f),
+        radius = w * 0.68f
+    )
+    // Expansive cloud-white center glow ensuring white stays dominant
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.74f), Color.Transparent),
+            center = Offset(w * 0.50f, h * 0.48f),
+            radius = w * 0.74f
+        ),
+        center = Offset(w * 0.50f, h * 0.48f),
+        radius = w * 0.74f
+    )
+}
+
+

@@ -51,7 +51,8 @@ fun AdaptivePhotoArchiveCard(
     collectionName: String,
     onImageClick: () -> Unit,
     onToggleFavorite: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollableContent: Boolean = true
 ) {
     val uColors = LocalUniverseColors.current
     val file = remember(item.filePath) { File(item.filePath) }
@@ -79,7 +80,10 @@ fun AdaptivePhotoArchiveCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .then(
+                    if (scrollableContent) Modifier.verticalScroll(rememberScrollState())
+                    else Modifier
+                )
         ) {
             // Top: Full-width Horizontal / Square Frame preserving original composition
             Box(
@@ -223,7 +227,9 @@ fun AdaptivePhotoArchiveCard(
                         "Potret kenangan lanskap yang tersimpan di halaman arsip ini."
                     },
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                    color = uColors.flipbookPaperInk.copy(alpha = 0.80f)
+                    color = uColors.flipbookPaperInk.copy(alpha = 0.80f),
+                    maxLines = if (scrollableContent) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (item.tags.isNotBlank()) {

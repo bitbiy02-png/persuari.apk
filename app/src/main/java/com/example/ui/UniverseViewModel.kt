@@ -20,6 +20,7 @@ import com.example.ai.AiTurnMetrics
 import com.example.ai.AiUniverseToolBridge
 import com.example.ai.AiVoiceCallbacks
 import com.example.ai.AiVoiceController
+import com.example.ai.AppCheckConfig
 import com.example.ai.LiveCallUiState
 import com.example.ai.LunariAnimationController
 import com.example.ai.LunariAnimationState
@@ -31,6 +32,7 @@ import com.example.ai.LunariVoiceSettingsStore
 import com.example.ai.MascotExpression
 import com.example.ai.PendingAiAction
 import com.example.ai.SharedPageContext
+import com.example.data.collections.*
 import com.example.data.content.ExploreCatalog
 import com.example.data.local.*
 import com.example.data.repository.LearningRepository
@@ -39,8 +41,11 @@ import com.example.data.storage.BackupManager
 import com.example.data.storage.BackupSummary
 import com.example.data.storage.InternalMediaStorage
 import com.example.learning.*
+import com.example.ui.components.SafeImageProcessor
 import com.example.ui.navigation.Routes
 import com.example.ui.theme.*
+import com.example.widgets.PersuariWidgetType
+import com.example.widgets.WidgetSyncManager
 import com.google.firebase.ai.type.FunctionCallPart
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -62,9 +67,11 @@ data class UniverseUiState(
     val journals: List<JournalEntryEntity> = emptyList(),
     val notes: List<WritingEntryEntity> = emptyList(),
     val articles: List<WritingEntryEntity> = emptyList(),
+    val webClipNotes: List<WritingEntryEntity> = emptyList(),
     val recentlyViewedArticles: List<WritingEntryEntity> = emptyList(),
     val photos: List<MediaItemEntity> = emptyList(),
     val videos: List<MediaItemEntity> = emptyList(),
+    val audioItems: List<MediaItemEntity> = emptyList(),
     val collections: List<CollectionEntity> = emptyList(),
     val collectionCrossRefs: List<CollectionItemCrossRef> = emptyList(),
     val sketches: List<SketchEntity> = emptyList(),
@@ -74,8 +81,14 @@ data class UniverseUiState(
     val calendarEvents: List<CalendarEventEntity> = emptyList(),
     val webBookmarks: List<WebBookmarkEntity> = emptyList(),
     val noteFolders: List<NoteFolderEntity> = emptyList(),
+    val webClipFolders: List<NoteFolderEntity> = emptyList(),
     val archivedWritings: List<WritingEntryEntity> = emptyList(),
     val trashedWritings: List<WritingEntryEntity> = emptyList(),
+    val personalMovies: List<PersonalMovieEntity> = emptyList(),
+    val movieDiaryEntries: List<MovieDiaryEntryEntity> = emptyList(),
+    val collectionMetas: List<CollectionMetaEntity> = emptyList(),
+    val collectionEngineItems: List<CollectionEngineItemEntity> = emptyList(),
+    val dreamWallItems: List<DreamWallEntity> = emptyList(),
     val dailyReflection: String = ExploreCatalog.dailyReflections.first(),
     val isBusy: Boolean = false
 )
@@ -91,6 +104,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     private val mediaStorage = InternalMediaStorage(application)
     private val backupManager = BackupManager(application, database, mediaStorage)
     val repository = UniverseRepository(database, mediaStorage, backupManager)
+    val collectionEngineRepository = PersonalCollectionEngineRepository(database, mediaStorage)
 
     private val isBusy = MutableStateFlow(false)
     private val _feedback = MutableSharedFlow<UiFeedback>(extraBufferCapacity = 4)
@@ -225,6 +239,8 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     private val _sharedPageContext = MutableStateFlow(SharedPageContext())
     val sharedPageContext: StateFlow<SharedPageContext> = _sharedPageContext.asStateFlow()
 
+    private val _activeScreenContext = MutableStateFlow<String?>(null)
+
     private val liveCallCoordinator = LunariLiveCallCoordinator(
         context = application,
         scope = viewModelScope,
@@ -233,7 +249,27 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
             val s = _aiUiState.value
             AiConversationMemory.buildLiveContextInstruction(s.messages, s.conversationSummary)
         },
-        getSharedPageContext = { _sharedPageContext.value },
+        getSharedPageContext = {
+            if (!_aiUiState.value.isLunariViewEnabled) {
+                SharedPageContext(hasUserConsent = false)
+            } else {
+                val explicit = _sharedPageContext.value
+                if (explicit.isShareable) {
+                    explicit
+                } else {
+                    val activeLabel = _activeScreenContext.value
+                    if (!activeLabel.isNullOrBlank()) {
+                        SharedPageContext(
+                            sourceType = "persuari_screen",
+                            title = activeLabel,
+                            hasUserConsent = true
+                        )
+                    } else {
+                        SharedPageContext(hasUserConsent = false)
+                    }
+                }
+            }
+        },
         getToolBridge = { buildAiToolBridge() },
         getVoiceSettings = { _aiUiState.value.voiceSettings },
         onBeforeStartCall = {
@@ -271,9 +307,19 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     private val notesArchiveFlow = combine(
         repository.noteFolders,
         repository.archivedWritings,
-        repository.trashedWritings
-    ) { folders, archived, trashed ->
-        Triple(folders, archived, trashed)
+        repository.trashedWritings,
+        repository.dreamWallItems
+    ) { folders, archived, trashed, dreams ->
+        NotesArchiveBundle(folders, archived, trashed, dreams)
+    }
+
+    private val collectionEngineFlow = combine(
+        collectionEngineRepository.movies,
+        collectionEngineRepository.movieDiaryEntries,
+        collectionEngineRepository.collectionMetas,
+        collectionEngineRepository.collectionEngineItems
+    ) { movies, diary, metas, items ->
+        CollectionEngineBundle(movies, diary, metas, items)
     }
 
     val uiState: StateFlow<UniverseUiState> = combine(
@@ -289,6 +335,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         repository.allCuratedItems,
         productivityFlow,
         notesArchiveFlow,
+        collectionEngineFlow,
         isBusy
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -313,18 +360,20 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         val curated = values[9] as List<CuratedItemEntity>
         @Suppress("UNCHECKED_CAST")
         val prod = values[10] as Triple<List<TodoTaskEntity>, List<CalendarEventEntity>, List<WebBookmarkEntity>>
-        @Suppress("UNCHECKED_CAST")
-        val notesMeta = values[11] as Triple<List<NoteFolderEntity>, List<WritingEntryEntity>, List<WritingEntryEntity>>
-        val busy = values[12] as Boolean
+        val notesMeta = values[11] as NotesArchiveBundle
+        val engine = values[12] as CollectionEngineBundle
+        val busy = values[13] as Boolean
 
         UniverseUiState(
             profile = profile,
             journals = journals,
             notes = writings.filter { it.type == WritingTypes.NOTE },
             articles = writings.filter { it.type == WritingTypes.ARTICLE },
+            webClipNotes = writings.filter { it.type == WritingTypes.WEB_CLIP },
             recentlyViewedArticles = recentArticles,
             photos = media.filter { it.type == MediaTypes.PHOTO },
             videos = media.filter { it.type == MediaTypes.VIDEO },
+            audioItems = media.filter { it.type == MediaTypes.AUDIO },
             collections = collections,
             collectionCrossRefs = crossRefs,
             sketches = sketches,
@@ -333,9 +382,15 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
             todoTasks = prod.first,
             calendarEvents = prod.second,
             webBookmarks = prod.third,
-            noteFolders = notesMeta.first,
-            archivedWritings = notesMeta.second,
-            trashedWritings = notesMeta.third,
+            noteFolders = notesMeta.folders.filter { it.iconKey != WEB_EXPLORE_FOLDER_ICON },
+            webClipFolders = notesMeta.folders.filter { it.iconKey == WEB_EXPLORE_FOLDER_ICON },
+            archivedWritings = notesMeta.archived,
+            trashedWritings = notesMeta.trashed,
+            personalMovies = engine.movies,
+            movieDiaryEntries = engine.diaryEntries,
+            collectionMetas = engine.metas,
+            collectionEngineItems = engine.items,
+            dreamWallItems = notesMeta.dreamWallItems,
             dailyReflection = ExploreCatalog.dailyReflections[dayIndex],
             isBusy = busy
         )
@@ -405,12 +460,20 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     )
 
     init {
+        val uiPrefs = runCatching {
+            getApplication<Application>()
+                .getSharedPreferences("persuari_ui_prefs", android.content.Context.MODE_PRIVATE)
+        }.getOrNull()
+        val bubbleHidden = uiPrefs?.getBoolean("lunari_bubble_hidden", false) ?: false
+        val lunariViewEnabled = uiPrefs?.getBoolean("lunari_view_enabled", true) ?: true
+        _aiUiState.update {
+            it.copy(
+                isFloatingBubbleHidden = bubbleHidden,
+                isLunariViewEnabled = lunariViewEnabled
+            )
+        }
         viewModelScope.launch {
             repository.ensureDefaultProfile()
-            val profileName = runCatching { repository.profile.first().displayName }.getOrDefault("Pelajar Lunari")
-            val acc = learningRepository.ensureDefaultAccount(profileName)
-            _activeLearningAccountId.value = acc.accountId
-            syncLearningRemindersForOwner(acc.accountId)
         }
         viewModelScope.launch {
             val persisted = AiConversationMemory.loadPersisted(getApplication())
@@ -441,9 +504,17 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         _feedback.tryEmit(feedback)
     }
 
+    private fun refreshWidgets(vararg types: PersuariWidgetType) {
+        WidgetSyncManager.refreshTypesAsync(getApplication(), *types)
+    }
+
     // Rich Media Import for Notes / Journals / Covers / Collages
+    suspend fun copyNoteImageUriResult(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        repository.copyRichImageFromUri(uri)
+    }
+
     suspend fun copyNoteImageUri(uri: Uri): String? =
-        repository.copyRichImageFromUri(uri).getOrNull()
+        copyNoteImageUriResult(uri).getOrNull()
 
     suspend fun copyCollageImageUris(uris: List<Uri>): List<String> = withContext(Dispatchers.IO) {
         uris.mapNotNull { uri -> repository.copyRichImageFromUri(uri).getOrNull() }
@@ -465,6 +536,129 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.deleteNoteFolder(id)
             emitFeedback(UiFeedback.Success("Folder dihapus."))
+        }
+    }
+
+    // Web Exploration Clipping Folders & Notes (strictly separated from Original Notes)
+    fun saveWebExploreFolder(
+        name: String,
+        colorHex: String = "#3A86C8",
+        onSaved: (Long) -> Unit = {}
+    ) {
+        if (name.isBlank()) {
+            emitFeedback(UiFeedback.Error("Nama folder penjelajahan tidak boleh kosong."))
+            return
+        }
+        viewModelScope.launch {
+            val id = repository.saveWebExploreFolder(name = name, colorHex = colorHex)
+            emitFeedback(UiFeedback.Success("Folder penjelajahan “${name.trim()}” dibuat."))
+            onSaved(id)
+        }
+    }
+
+    fun deleteWebExploreFolder(id: Long) {
+        viewModelScope.launch {
+            repository.deleteNoteFolder(id)
+            emitFeedback(UiFeedback.Success("Folder penjelajahan dihapus."))
+        }
+    }
+
+    fun saveNewWebClipNote(
+        title: String,
+        selectedText: String,
+        sourceTitle: String,
+        sourceUrl: String,
+        folderId: Long?,
+        coverImageUri: Uri? = null,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        val cleanText = com.example.data.collections.WebClipTextFormatter.formatForReading(
+            raw = selectedText,
+            subtitle = sourceTitle
+        )
+        if (cleanText.isBlank()) {
+            emitFeedback(UiFeedback.Error("Blok atau masukkan teks terlebih dahulu."))
+            return
+        }
+        val cleanTitle = title.trim().ifBlank { sourceTitle.trim().ifBlank { "Catatan Penjelajahan Web" } }
+        viewModelScope.launch {
+            isBusy.value = true
+            repository.saveWriting(
+                id = 0L,
+                type = WritingTypes.WEB_CLIP,
+                title = cleanTitle,
+                subtitle = sourceTitle.trim().ifBlank { sourceUrl.trim() },
+                body = cleanText,
+                category = "Penjelajahan Web",
+                coverImageUri = coverImageUri,
+                folderId = folderId,
+                tags = sourceUrl.trim()
+            ).onSuccess { savedId ->
+                emitFeedback(UiFeedback.Success("Disimpan ke Arsip Catatan Penjelajahan Web."))
+                onSaved(savedId)
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal menyimpan catatan web: ${err.localizedMessage}"))
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun appendToWebClipNote(
+        noteId: Long,
+        selectedText: String,
+        sourceTitle: String,
+        sourceUrl: String,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        if (selectedText.isBlank()) {
+            emitFeedback(UiFeedback.Error("Teks yang diblok masih kosong."))
+            return
+        }
+        viewModelScope.launch {
+            isBusy.value = true
+            repository.appendToWebClipNote(
+                noteId = noteId,
+                appendedText = selectedText,
+                sourceTitle = sourceTitle,
+                sourceUrl = sourceUrl
+            ).onSuccess { savedId ->
+                emitFeedback(UiFeedback.Success("Kutipan web dilanjutkan ke catatan terpilih."))
+                onSaved(savedId)
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal melanjutkan catatan web: ${err.localizedMessage}"))
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun updateWebClipNote(
+        note: WritingEntryEntity,
+        title: String,
+        body: String,
+        folderId: Long?,
+        coverImageUri: Uri? = null,
+        removeCover: Boolean = false,
+        highlightsJson: String? = null,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            isBusy.value = true
+            repository.updateWebClipDetails(
+                noteId = note.id,
+                title = title,
+                body = body,
+                folderId = folderId,
+                category = note.category.ifBlank { "Penjelajahan Web" },
+                coverImageUri = coverImageUri,
+                removeCover = removeCover,
+                collagesJson = highlightsJson
+            ).onSuccess {
+                emitFeedback(UiFeedback.Success("Catatan Penjelajahan Web diperbarui."))
+                onDone()
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal memperbarui catatan web: ${err.localizedMessage}"))
+            }
+            isBusy.value = false
         }
     }
 
@@ -510,6 +704,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                     isPinned = isPinned
                 )
             }.onSuccess { savedId ->
+                refreshWidgets(PersuariWidgetType.JOURNAL, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
                 emitFeedback(UiFeedback.Success("Jurnal berhasil disimpan secara permanen."))
                 onSaved(savedId)
             }.onFailure { err ->
@@ -553,16 +748,23 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleJournalFavorite(entry: JournalEntryEntity) {
-        viewModelScope.launch { repository.toggleJournalFavorite(entry) }
+        viewModelScope.launch {
+            repository.toggleJournalFavorite(entry)
+            refreshWidgets(PersuariWidgetType.JOURNAL)
+        }
     }
 
     fun toggleJournalPin(entry: JournalEntryEntity) {
-        viewModelScope.launch { repository.toggleJournalPin(entry) }
+        viewModelScope.launch {
+            repository.toggleJournalPin(entry)
+            refreshWidgets(PersuariWidgetType.JOURNAL)
+        }
     }
 
     fun deleteJournal(id: Long, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteJournal(id)
+            refreshWidgets(PersuariWidgetType.JOURNAL, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
             emitFeedback(UiFeedback.Success("Jurnal telah dihapus."))
             onDeleted()
         }
@@ -611,6 +813,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 isPinned = isPinned
             )
                 .onSuccess { savedId ->
+                    refreshWidgets(PersuariWidgetType.JOURNAL)
                     val label = if (type == WritingTypes.ARTICLE) "Artikel" else "Catatan"
                     emitFeedback(UiFeedback.Success("$label berhasil disimpan."))
                     onSaved(savedId)
@@ -661,11 +864,17 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleWritingFavorite(entry: WritingEntryEntity) {
-        viewModelScope.launch { repository.toggleWritingFavorite(entry) }
+        viewModelScope.launch {
+            repository.toggleWritingFavorite(entry)
+            refreshWidgets(PersuariWidgetType.JOURNAL)
+        }
     }
 
     fun toggleWritingPin(entry: WritingEntryEntity) {
-        viewModelScope.launch { repository.toggleWritingPin(entry) }
+        viewModelScope.launch {
+            repository.toggleWritingPin(entry)
+            refreshWidgets(PersuariWidgetType.JOURNAL)
+        }
     }
 
     fun toggleWritingArchive(entry: WritingEntryEntity) {
@@ -711,6 +920,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     fun deleteWriting(entry: WritingEntryEntity, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteWriting(entry)
+            refreshWidgets(PersuariWidgetType.JOURNAL)
             emitFeedback(UiFeedback.Success("Tulisan telah dihapus permanen."))
             onDeleted()
         }
@@ -740,6 +950,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
             isBusy.value = true
             repository.uploadMedia(sourceUri, isVideo, title, description, tags, collectionId, isFavorite, orientation)
                 .onSuccess { item ->
+                    if (!isVideo) refreshWidgets(PersuariWidgetType.GALLERY)
                     val label = if (isVideo) "Video" else "Foto"
                     emitFeedback(UiFeedback.Success("$label tersimpan permanen di arsip pribadi."))
                     onSaved(item.id)
@@ -767,20 +978,112 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.updateMediaMetadata(item, title, description, tags, collectionId, isFavorite, orientation)
+            refreshWidgets(PersuariWidgetType.GALLERY)
             emitFeedback(UiFeedback.Success("Detail media diperbarui."))
             onSaved()
         }
     }
 
     fun toggleMediaFavorite(item: MediaItemEntity) {
-        viewModelScope.launch { repository.toggleMediaFavorite(item) }
+        viewModelScope.launch {
+            repository.toggleMediaFavorite(item)
+            refreshWidgets(PersuariWidgetType.GALLERY)
+        }
     }
 
     fun deleteMedia(item: MediaItemEntity, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteMedia(item)
+            refreshWidgets(PersuariWidgetType.GALLERY)
             emitFeedback(UiFeedback.Success("Media dihapus dari arsip dan penyimpanan internal."))
             onDeleted()
+        }
+    }
+
+    // Music Archive (Arsip Musik + Custom Album Cover)
+    fun uploadMusicTrack(
+        audioUri: Uri?,
+        coverUri: Uri?,
+        title: String,
+        artistOrNotes: String,
+        tags: String,
+        collectionId: Long?,
+        isFavorite: Boolean,
+        onDone: () -> Unit = {}
+    ) {
+        if (audioUri == null) {
+            emitFeedback(UiFeedback.Error("Pilih berkas audio terlebih dahulu."))
+            onDone()
+            return
+        }
+        viewModelScope.launch {
+            isBusy.value = true
+            repository.uploadMusicTrack(
+                audioUri = audioUri,
+                coverImageUri = coverUri,
+                title = title,
+                artistOrNotes = artistOrNotes,
+                tags = tags,
+                collectionId = collectionId,
+                isFavorite = isFavorite
+            ).onSuccess { item ->
+                emitFeedback(UiFeedback.Success("Trek “${item.title}” tersimpan di Arsip Musik."))
+                onDone()
+            }.onFailure { err ->
+                emitFeedback(
+                    UiFeedback.Error(
+                        com.example.ui.components.SafeImageProcessor.describeError(err)
+                    )
+                )
+                onDone()
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun updateMusicCover(
+        item: MediaItemEntity,
+        coverImageUri: Uri,
+        onResult: (Result<Unit>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            isBusy.value = true
+            val result = repository.updateMusicCover(item, coverImageUri)
+            result.onSuccess { updated ->
+                emitFeedback(UiFeedback.Success("Sampul album “${updated.title}” diperbarui."))
+                onResult(Result.success(Unit))
+            }.onFailure { err ->
+                emitFeedback(
+                    UiFeedback.Error(
+                        com.example.ui.components.SafeImageProcessor.describeError(err)
+                    )
+                )
+                onResult(Result.failure(err))
+            }
+            isBusy.value = false
+        }
+    }
+
+    fun replaceMusicAudio(
+        item: MediaItemEntity,
+        audioUri: Uri,
+        onResult: (Result<Unit>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            isBusy.value = true
+            val result = repository.replaceMusicAudio(item, audioUri)
+            result.onSuccess { updated ->
+                emitFeedback(UiFeedback.Success("Berkas audio “${updated.title}” diperbarui."))
+                onResult(Result.success(Unit))
+            }.onFailure { err ->
+                emitFeedback(
+                    UiFeedback.Error(
+                        "Gagal mengganti audio: ${err.localizedMessage ?: "Berkas tidak dapat dibaca."}"
+                    )
+                )
+                onResult(Result.failure(err))
+            }
+            isBusy.value = false
         }
     }
 
@@ -940,6 +1243,77 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun importPdfBook(uri: Uri, fallbackTitle: String = "Dokumen PDF") {
+        viewModelScope.launch {
+            isBusy.value = true
+            mediaStorage.copyPdfToInternalStorage(uri, fallbackTitle)
+                .onSuccess { savedPdf ->
+                    repository.saveCuratedItem(
+                        id = 0L,
+                        kind = CuratedKinds.BOOK,
+                        title = savedPdf.displayTitle,
+                        creatorOrSubtitle = "Dokumen PDF",
+                        notes = "Berkas PDF tersimpan di perangkat dan siap dibaca kapan saja.",
+                        externalUrl = savedPdf.filePath,
+                        statusOrTag = "Dokumen PDF • Sedang Dibaca",
+                        unlockDateMillis = 0L,
+                        imageUri = null,
+                        isFavorite = false
+                    ).onSuccess {
+                        emitFeedback(UiFeedback.Success("PDF “${savedPdf.displayTitle}” ditambahkan ke Pustaka."))
+                    }.onFailure { err ->
+                        emitFeedback(UiFeedback.Error("Gagal menyimpan PDF ke pustaka: ${err.localizedMessage}"))
+                    }
+                }
+                .onFailure { err ->
+                    emitFeedback(UiFeedback.Error("Gagal mengimpor PDF: ${err.localizedMessage}"))
+                }
+            isBusy.value = false
+        }
+    }
+
+    fun savePlaceMemory(
+        id: Long = 0L,
+        title: String,
+        cityOrRegion: String,
+        meaningNotes: String,
+        moodOrTag: String,
+        visitDateMillis: Long,
+        mediaDrafts: List<PlaceMediaDraft> = emptyList(),
+        isFavorite: Boolean = false,
+        onDone: () -> Unit = {}
+    ) {
+        if (title.isBlank()) {
+            emitFeedback(UiFeedback.Error("Nama tempat tidak boleh kosong."))
+            return
+        }
+        viewModelScope.launch {
+            isBusy.value = true
+            repository.savePlaceMemory(
+                id = id,
+                title = title,
+                cityOrRegion = cityOrRegion,
+                meaningNotes = meaningNotes,
+                moodOrTag = moodOrTag,
+                visitDateMillis = visitDateMillis,
+                mediaDrafts = mediaDrafts,
+                isFavorite = isFavorite
+            ).onSuccess {
+                val cityLabel = cityOrRegion.trim()
+                val msg = if (cityLabel.isNotBlank()) {
+                    "Kenangan di $cityLabel tersimpan."
+                } else {
+                    "Tempat kenangan tersimpan."
+                }
+                emitFeedback(UiFeedback.Success(msg))
+                onDone()
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal menyimpan tempat: ${err.localizedMessage}"))
+            }
+            isBusy.value = false
+        }
+    }
+
     fun toggleCuratedFavorite(item: CuratedItemEntity) {
         viewModelScope.launch { repository.toggleCuratedFavorite(item) }
     }
@@ -968,6 +1342,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
             repository.updateProfile(
                 displayName, handle, bio, quote, interests, intellectualFocus, newAvatarUri, newCoverUri
             ).onSuccess {
+                refreshWidgets(PersuariWidgetType.LUNARI, PersuariWidgetType.DAILY_INSIGHT)
                 emitFeedback(UiFeedback.Success("Profil pribadi diperbarui."))
                 onSaved()
             }.onFailure { err ->
@@ -994,18 +1369,23 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.saveTodoTask(id, title, notes, category, priority, dueDateMillis, isCompleted)
+            refreshWidgets(PersuariWidgetType.TODO, PersuariWidgetType.CALENDAR, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
             emitFeedback(UiFeedback.Success("Tugas disimpan ke daftar produktivitas."))
             onSaved()
         }
     }
 
     fun toggleTodoCompleted(task: TodoTaskEntity) {
-        viewModelScope.launch { repository.toggleTodoCompleted(task) }
+        viewModelScope.launch {
+            repository.toggleTodoCompleted(task)
+            refreshWidgets(PersuariWidgetType.TODO, PersuariWidgetType.CALENDAR, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
+        }
     }
 
     fun deleteTodoTask(id: Long) {
         viewModelScope.launch {
             repository.deleteTodoTask(id)
+            refreshWidgets(PersuariWidgetType.TODO, PersuariWidgetType.CALENDAR, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
             emitFeedback(UiFeedback.Success("Tugas dihapus."))
         }
     }
@@ -1026,6 +1406,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.saveCalendarEvent(id, title, description, dateMillis, timeLabel, category)
+            refreshWidgets(PersuariWidgetType.CALENDAR, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
             emitFeedback(UiFeedback.Success("Jadwal disimpan ke kalender."))
             onSaved()
         }
@@ -1034,6 +1415,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     fun deleteCalendarEvent(id: Long) {
         viewModelScope.launch {
             repository.deleteCalendarEvent(id)
+            refreshWidgets(PersuariWidgetType.CALENDAR, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
             emitFeedback(UiFeedback.Success("Jadwal dihapus."))
         }
     }
@@ -1067,6 +1449,69 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.deleteBookmark(id)
             emitFeedback(UiFeedback.Success("Markah web dihapus."))
+        }
+    }
+
+    // My Little Dream Wall
+    fun saveDreamWallItem(
+        id: Long = 0L,
+        title: String,
+        description: String,
+        reason: String,
+        personalNotes: String,
+        paperType: String,
+        targetTimeLabel: String,
+        unlockDateMillis: Long = 0L,
+        status: String = DreamStatuses.BELUM_TERWUJUD,
+        newPhotoUri: Uri? = null,
+        removeExistingPhoto: Boolean = false,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        if (title.isBlank()) {
+            emitFeedback(UiFeedback.Error("Judul impian tidak boleh kosong."))
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.saveDreamWallItem(
+                id = id,
+                title = title,
+                description = description,
+                reason = reason,
+                personalNotes = personalNotes,
+                paperType = paperType,
+                targetTimeLabel = targetTimeLabel,
+                unlockDateMillis = unlockDateMillis,
+                status = status,
+                newPhotoUri = newPhotoUri,
+                removeExistingPhoto = removeExistingPhoto
+            )
+            result.onSuccess { savedId ->
+                val message = if (id == 0L) "Impian ditempelkan ke Dream Wall." else "Impian berhasil diperbarui."
+                emitFeedback(UiFeedback.Success(message))
+                onSaved(savedId)
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal menyimpan impian: ${err.message ?: "terjadi kesalahan"}"))
+            }
+        }
+    }
+
+    fun updateDreamWallStatus(id: Long, status: String) {
+        viewModelScope.launch {
+            repository.updateDreamWallStatus(id, status)
+            val msg = if (status == DreamStatuses.TERWUJUD) {
+                "Selamat! Made It! Impianmu telah terwujud."
+            } else {
+                "Status impian diperbarui: ${DreamStatuses.labelOf(status)}."
+            }
+            emitFeedback(UiFeedback.Success(msg))
+        }
+    }
+
+    fun deleteDreamWallItem(id: Long, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteDreamWallItem(id)
+            emitFeedback(UiFeedback.Success("Impian dilepas dari Dream Wall."))
+            onDeleted()
         }
     }
 
@@ -1197,7 +1642,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         aiVoiceController.updateVoiceSettings(defaults)
         liveCallCoordinator.applyVoiceSettings(defaults)
         _aiUiState.update { it.copy(voiceSettings = defaults) }
-        emitFeedback(UiFeedback.Success("Pengaturan suara Lunari dikembalikan ke default (Achird)."))
+        emitFeedback(UiFeedback.Success("Pengaturan suara Lunari dikembalikan ke default (Achernar)."))
     }
 
     private fun updateAndPersistVoiceSettings(next: LunariVoiceSettings) {
@@ -1328,24 +1773,28 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         emitFeedback(UiFeedback.Success("Tema aktif dikembalikan ke Aqua Dream."))
     }
 
-    suspend fun copyThemeBackgroundImage(uri: Uri): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val app = getApplication<Application>()
-            val dir = File(app.filesDir, "theme_backgrounds").apply { mkdirs() }
-            val outFile = File(dir, "theme_bg_${UUID.randomUUID().toString().take(8)}.jpg")
-            app.contentResolver.openInputStream(uri)?.use { input ->
-                outFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return@runCatching null
-            outFile.absolutePath
-        }.getOrNull()
+    suspend fun copyThemeBackgroundImageResult(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        val dir = File(app.filesDir, "theme_backgrounds").apply { if (!exists()) mkdirs() }
+        val outFile = File(dir, "theme_bg_${UUID.randomUUID().toString().take(8)}.jpg")
+        com.example.ui.components.SafeImageProcessor.downsampleAndCompressUri(
+            context = app,
+            sourceUri = uri,
+            destinationFile = outFile,
+            maxDimensionPx = 1440,
+            jpegQuality = 85,
+            preferRgb565 = true
+        ).map { it.absolutePath }
     }
+
+    suspend fun copyThemeBackgroundImage(uri: Uri): String? =
+        copyThemeBackgroundImageResult(uri).getOrNull()
 
     // ---- Lunari Customization Actions ----
 
     fun updateLunariCustomization(config: LunariCustomizationConfig, showFeedback: Boolean = true) {
         _lunariCustomization.value = LunariCustomizationStore.save(getApplication(), config)
+        refreshWidgets(PersuariWidgetType.LUNARI)
         if (showFeedback) {
             emitFeedback(UiFeedback.Success("Tampilan & dekorasi Lunari diperbarui."))
         }
@@ -1353,6 +1802,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
 
     fun resetLunariCustomization() {
         _lunariCustomization.value = LunariCustomizationStore.reset(getApplication())
+        refreshWidgets(PersuariWidgetType.LUNARI)
         emitFeedback(UiFeedback.Success("Lunari dikembalikan ke tampilan awal."))
     }
 
@@ -1376,6 +1826,10 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
             )
             emitFeedback(UiFeedback.Success("Lunari diizinkan membaca halaman ini."))
         }
+    }
+
+    fun updateActiveScreenRoute(route: String?) {
+        _activeScreenContext.value = describePersuariScreenForLunari(route)
     }
 
     fun askLunariAboutSharedPage(question: String? = null) {
@@ -1451,6 +1905,43 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
     fun toggleFloatingMascotMinimized(minimized: Boolean) {
         _aiUiState.update { it.copy(isFloatingMinimized = minimized) }
         lunariAnimationController.resetInactivityTimer()
+    }
+
+    fun setFloatingBubbleHidden(hidden: Boolean) {
+        _aiUiState.update {
+            it.copy(
+                isFloatingBubbleHidden = hidden,
+                isFloatingMinimized = if (hidden) false else it.isFloatingMinimized
+            )
+        }
+        runCatching {
+            getApplication<Application>()
+                .getSharedPreferences("persuari_ui_prefs", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("lunari_bubble_hidden", hidden)
+                .apply()
+        }
+        lunariAnimationController.resetInactivityTimer()
+    }
+
+    fun toggleLunariViewEnabled() {
+        val next = !_aiUiState.value.isLunariViewEnabled
+        _aiUiState.update { it.copy(isLunariViewEnabled = next) }
+        if (!next) {
+            _sharedPageContext.value = SharedPageContext(hasUserConsent = false)
+        }
+        runCatching {
+            getApplication<Application>()
+                .getSharedPreferences("persuari_ui_prefs", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("lunari_view_enabled", next)
+                .apply()
+        }
+        emitFeedback(
+            UiFeedback.Success(
+                if (next) "Lunari View diaktifkan." else "Lunari View dinonaktifkan."
+            )
+        )
     }
 
     fun toggleAiPopupExpanded() {
@@ -1536,6 +2027,9 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 requestPhase = AiRequestPhase.IDLE,
                 errorMessage = null,
                 lastFailedPrompt = null,
+                lastFailedImagePath = null,
+                pendingImagePath = null,
+                isPreparingImage = false,
                 pendingAction = null,
                 voiceStatusText = null,
                 lastTurnMetrics = null,
@@ -1543,27 +2037,109 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
             )
         }
         lunariAnimationController.onChatOpened()
+        val app = getApplication<Application>()
         viewModelScope.launch {
-            AiConversationMemory.clearPersisted(getApplication())
+            AiConversationMemory.clearPersisted(app)
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    File(app.filesDir, "lunari_chat_images").deleteRecursively()
+                }
+            }
+        }
+    }
+
+    fun attachAiImage(uri: Uri) {
+        val app = getApplication<Application>()
+        _aiUiState.update { it.copy(isPreparingImage = true, errorMessage = null) }
+        viewModelScope.launch {
+            val destDir = File(app.filesDir, "lunari_chat_images")
+            val destFile = File(destDir, "lunari_img_${System.currentTimeMillis()}.jpg")
+            val result = withContext(Dispatchers.IO) {
+                SafeImageProcessor.downsampleAndCompressUri(
+                    context = app,
+                    sourceUri = uri,
+                    destinationFile = destFile,
+                    maxDimensionPx = 1280,
+                    jpegQuality = 85,
+                    preferRgb565 = false
+                )
+            }
+            result.onSuccess { saved ->
+                val oldPending = _aiUiState.value.pendingImagePath
+                if (!oldPending.isNullOrBlank() && oldPending != saved.absolutePath) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { File(oldPending).delete() }
+                    }
+                }
+                _aiUiState.update {
+                    it.copy(
+                        pendingImagePath = saved.absolutePath,
+                        isPreparingImage = false,
+                        errorMessage = null
+                    )
+                }
+            }.onFailure { err ->
+                _aiUiState.update {
+                    it.copy(
+                        isPreparingImage = false,
+                        errorMessage = "Gagal memuat foto: ${err.localizedMessage ?: "berkas gambar tidak dapat dibaca"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPendingAiImage() {
+        val pending = _aiUiState.value.pendingImagePath
+        _aiUiState.update { it.copy(pendingImagePath = null, isPreparingImage = false) }
+        if (!pending.isNullOrBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { File(pending).delete() }
+            }
         }
     }
 
     fun retryLastAiPrompt() {
-        val failed = _aiUiState.value.lastFailedPrompt ?: return
+        val cur = _aiUiState.value
+        val failedPrompt = cur.lastFailedPrompt ?: return
+        val failedImage = cur.lastFailedImagePath
         lastSubmittedPromptKey = ""
         lastSubmittedPromptTimeMs = 0L
-        _aiUiState.update { it.copy(errorMessage = null, lastFailedPrompt = null) }
-        sendAiMessage(failed)
+        _aiUiState.update {
+            it.copy(
+                errorMessage = null,
+                lastFailedPrompt = null,
+                lastFailedImagePath = null,
+                pendingImagePath = it.pendingImagePath ?: failedImage
+            )
+        }
+        sendAiMessage(failedPrompt)
     }
 
     fun sendAiMessage(rawPrompt: String) {
-        val prompt = rawPrompt.trim()
         val curState = _aiUiState.value
-        if (prompt.isBlank() || curState.isThinking || curState.requestPhase != AiRequestPhase.IDLE) return
+        val attachedImagePath = curState.pendingImagePath
+        val trimmedInput = rawPrompt.trim()
+        val prompt = trimmedInput.ifBlank {
+            if (!attachedImagePath.isNullOrBlank()) {
+                if (curState.language == AiSpeechLanguage.ENGLISH) {
+                    "What does this photo mean? Please explain its contents clearly."
+                } else {
+                    "Apa maksud dari foto ini? Jelaskan isi dan maknanya dengan jelas."
+                }
+            } else {
+                ""
+            }
+        }
+        if ((prompt.isBlank() && attachedImagePath.isNullOrBlank()) ||
+            curState.isThinking ||
+            curState.requestPhase != AiRequestPhase.IDLE ||
+            curState.isPreparingImage
+        ) return
 
         // Duplicate submission prevention against rapid double-tap or identical concurrent prompts
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        val normalizedKey = prompt.lowercase()
+        val normalizedKey = "${prompt.lowercase()}|${attachedImagePath.orEmpty()}"
         if (normalizedKey == lastSubmittedPromptKey && nowMs - lastSubmittedPromptTimeMs < 950L) {
             return
         }
@@ -1584,7 +2160,9 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         )
 
         val trailingSameUser = curState.messages.lastOrNull()?.let { last ->
-            last.role == AiChatRole.USER && last.text.trim().equals(prompt, ignoreCase = true)
+            last.role == AiChatRole.USER &&
+                last.text.trim().equals(prompt, ignoreCase = true) &&
+                last.imagePath == attachedImagePath
         } == true
         val assistantMsgId = UUID.randomUUID().toString()
         val assistantPlaceholder = AiChatMessage(
@@ -1600,7 +2178,8 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 AiChatMessage(
                     id = UUID.randomUUID().toString(),
                     role = AiChatRole.USER,
-                    text = prompt
+                    text = prompt,
+                    imagePath = attachedImagePath
                 ),
                 assistantPlaceholder
             )
@@ -1613,6 +2192,8 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 voiceStatusText = null,
                 errorMessage = null,
                 lastFailedPrompt = null,
+                lastFailedImagePath = null,
+                pendingImagePath = null,
                 isThinking = true,
                 isRestModeEnabled = false,
                 requestPhase = AiRequestPhase.SENDING,
@@ -1623,15 +2204,39 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         // User sent message -> SPIN first, then smoothly transitions to THINKING
         lunariAnimationController.onUserSentMessage()
 
+        val activeSharedCtx = if (curState.isLunariViewEnabled) _sharedPageContext.value else null
+        val activeScreenLabel = if (curState.isLunariViewEnabled) _activeScreenContext.value else null
+        val promptWithContext = when {
+            activeSharedCtx != null && activeSharedCtx.isShareable -> buildString {
+                if (!activeScreenLabel.isNullOrBlank()) {
+                    append("[Halaman Persuari aktif: ").append(activeScreenLabel).append("]\n")
+                }
+                append("[Konteks halaman aktif yang diizinkan pengguna: ")
+                append(activeSharedCtx.title.ifBlank { activeSharedCtx.sourceType })
+                if (activeSharedCtx.url.isNotBlank()) {
+                    append(" (").append(activeSharedCtx.url).append(")")
+                }
+                if (activeSharedCtx.excerpt.isNotBlank()) {
+                    append(" — ")
+                    append(activeSharedCtx.excerpt.take(650))
+                }
+                append("]\n\n")
+                append(prompt)
+            }
+            !activeScreenLabel.isNullOrBlank() -> "[Halaman Persuari aktif: $activeScreenLabel]\n\n$prompt"
+            else -> prompt
+        }
+
         val toolBridge = buildAiToolBridge()
         aiChatJob?.cancel()
         aiChatJob = viewModelScope.launch {
             try {
                 val outcome = aiCompanionRepository.sendChatMessageStreaming(
                     preparedContext = preparedContext,
-                    userPrompt = prompt,
+                    userPrompt = promptWithContext,
                     useTools = useTools,
                     toolBridge = toolBridge,
+                    attachedImagePath = attachedImagePath,
                     onPhaseChange = { phase ->
                         _aiUiState.update { cur ->
                             if (!cur.isThinking && cur.requestPhase == AiRequestPhase.IDLE) cur
@@ -1692,6 +2297,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 handleAiFailure(
                     assistantMsgId = assistantMsgId,
                     failedPrompt = prompt,
+                    failedImagePath = attachedImagePath,
                     message = "Permintaan ke Lunari habis waktu. Periksa koneksi internet lalu coba lagi."
                 )
             } catch (e: CancellationException) {
@@ -1711,7 +2317,8 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 handleAiFailure(
                     assistantMsgId = assistantMsgId,
                     failedPrompt = prompt,
-                    message = e.localizedMessage ?: "Gagal terhubung ke layanan AI. Coba lagi sebentar."
+                    failedImagePath = attachedImagePath,
+                    message = formatAiErrorMessage(e)
                 )
             } finally {
                 aiChatJob = null
@@ -1719,13 +2326,33 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun handleAiFailure(assistantMsgId: String, failedPrompt: String, message: String) {
+    private fun formatAiErrorMessage(e: Exception): String {
+        val raw = "${e::class.simpleName.orEmpty()}: ${e.message.orEmpty()} ${e.cause?.message.orEmpty()}".lowercase()
+        return when {
+            AppCheckConfig.isAppCheckAuthError(e) ->
+                AppCheckConfig.buildDiagnosticGuidance()
+            "unknownhost" in raw || "unable to resolve host" in raw || "connectexception" in raw || "network" in raw || "failed to connect" in raw ->
+                "Tidak dapat menjangkau server AI. Periksa koneksi internet perangkat lalu coba lagi."
+            "429" in raw || "quota" in raw || "resource_exhausted" in raw || "rate limit" in raw ->
+                "Batas permintaan AI sementara penuh (429). Tunggu beberapa saat lalu coba lagi."
+            else ->
+                e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Gagal terhubung ke layanan AI. Coba lagi sebentar."
+        }
+    }
+
+    private fun handleAiFailure(
+        assistantMsgId: String,
+        failedPrompt: String,
+        failedImagePath: String? = null,
+        message: String
+    ) {
         _aiUiState.update { cur ->
             cur.copy(
                 isThinking = false,
                 requestPhase = AiRequestPhase.IDLE,
                 errorMessage = message,
                 lastFailedPrompt = failedPrompt,
+                lastFailedImagePath = failedImagePath,
                 messages = cur.messages.filterNot { it.id == assistantMsgId && it.text.isBlank() }
                     .map { msg -> if (msg.id == assistantMsgId) msg.copy(isStreaming = false) else msg }
             )
@@ -1787,7 +2414,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                 _aiUiState.update {
                     it.copy(
                         voiceStatusText = null,
-                        micError = "Gagal memproses rekaman suara: ${e.localizedMessage ?: "error"}"
+                        micError = "Gagal memproses rekaman suara: ${formatAiErrorMessage(e)}"
                     )
                 }
                 lunariAnimationController.triggerState(LunariAnimationState.SURPRISED, 1500L)
@@ -1816,6 +2443,38 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                         isCompleted = existing?.isCompleted ?: false
                     )
                     "Tugas “${action.newTitle}” berhasil diperbarui."
+                }
+                is PendingAiAction.CreateCalendarEvent -> {
+                    repository.saveCalendarEvent(
+                        id = 0L,
+                        title = action.title,
+                        description = action.description,
+                        dateMillis = action.dateMillis,
+                        timeLabel = action.timeLabel,
+                        category = action.category
+                    )
+                    refreshWidgets(PersuariWidgetType.CALENDAR, PersuariWidgetType.DAILY_INSIGHT, PersuariWidgetType.LUNARI)
+                    "Jadwal “${action.title}” berhasil ditambahkan ke Kalender."
+                }
+                is PendingAiAction.CreateWishlistItem -> {
+                    val result = repository.saveDreamWallItem(
+                        id = 0L,
+                        title = action.title,
+                        description = action.description,
+                        reason = action.reason,
+                        personalNotes = "",
+                        paperType = "CREAM",
+                        targetTimeLabel = action.targetTimeLabel,
+                        unlockDateMillis = 0L,
+                        status = DreamStatuses.BELUM_TERWUJUD,
+                        newPhotoUri = null,
+                        removeExistingPhoto = false
+                    )
+                    if (result.isSuccess) {
+                        "Wishlist “${action.title}” disimpan ke My Little Dream Wall."
+                    } else {
+                        "Gagal menyimpan wishlist “${action.title}”: ${result.exceptionOrNull()?.localizedMessage ?: "error"}."
+                    }
                 }
             }
             val msgId = UUID.randomUUID().toString()
@@ -2080,6 +2739,145 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
+                "list_journals" -> {
+                    val query = args["query"].asTrimmedString().lowercase()
+                    val limit = args["limit"].asTrimmedString().toIntOrNull()?.coerceIn(1, 20) ?: 10
+                    val matching = state.journals
+                        .filter {
+                            query.isBlank() ||
+                                query in it.title.lowercase() ||
+                                query in it.body.lowercase() ||
+                                query in it.tags.lowercase()
+                        }
+                        .sortedByDescending { it.dateMillis }
+                        .take(limit)
+                    val formatted = matching.map { j ->
+                        "${j.title} (Mood: ${j.mood.ifBlank { "-" }}) — ${j.body.take(180)}"
+                    }
+                    AiToolResult(
+                        payload = jsonOf(
+                            "total_journals" to state.journals.size,
+                            "matching_count" to matching.size,
+                            "journals" to formatted
+                        ),
+                        badgeLabel = "Jurnal Pribadi"
+                    )
+                }
+
+                "list_calendar_events" -> {
+                    val query = args["query"].asTrimmedString().lowercase()
+                    val fmt = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale("id", "ID"))
+                    val matching = state.calendarEvents
+                        .filter {
+                            query.isBlank() ||
+                                query in it.title.lowercase() ||
+                                query in it.description.lowercase() ||
+                                query in it.category.lowercase()
+                        }
+                        .sortedBy { it.dateMillis }
+                        .take(20)
+                    val formatted = matching.map { ev ->
+                        val dateLabel = fmt.format(java.util.Date(ev.dateMillis))
+                        "$dateLabel ${ev.timeLabel.ifBlank { "" }}: ${ev.title} [${ev.category}]"
+                    }
+                    AiToolResult(
+                        payload = jsonOf(
+                            "total_events" to state.calendarEvents.size,
+                            "events" to formatted
+                        ),
+                        badgeLabel = "Kalender Pribadi"
+                    )
+                }
+
+                "create_calendar_event" -> {
+                    val title = args["title"].asTrimmedString()
+                    if (title.isBlank()) {
+                        return@withContext AiToolResult(jsonOf("error" to "Judul jadwal tidak boleh kosong"))
+                    }
+                    val description = args["description"].asTrimmedString()
+                    val daysFromNow = args["days_from_now"].asTrimmedString().toLongOrNull()?.coerceIn(0L, 365L) ?: 0L
+                    val timeLabel = args["time_label"].asTrimmedString()
+                    val category = args["category"].asTrimmedString().ifBlank { "Pribadi" }
+                    val dateMillis = System.currentTimeMillis() + daysFromNow * 86_400_000L
+                    _aiUiState.update {
+                        it.copy(
+                            pendingAction = PendingAiAction.CreateCalendarEvent(
+                                title = title,
+                                description = description,
+                                dateMillis = dateMillis,
+                                timeLabel = timeLabel,
+                                category = category
+                            )
+                        )
+                    }
+                    AiToolResult(
+                        payload = jsonOf(
+                            "status" to "awaiting_user_confirmation",
+                            "message" to "Kartu konfirmasi tambah jadwal ditampilkan. Minta pengguna mengetuk Setujui."
+                        ),
+                        badgeLabel = "Konfirmasi Jadwal"
+                    )
+                }
+
+                "list_wishlist_items" -> {
+                    val query = args["query"].asTrimmedString().lowercase()
+                    val dreamHits = state.dreamWallItems
+                        .filter {
+                            query.isBlank() ||
+                                query in it.title.lowercase() ||
+                                query in it.description.lowercase() ||
+                                query in it.reason.lowercase()
+                        }
+                        .take(15)
+                        .map { item ->
+                            val statusLabel = if (item.status == DreamStatuses.TERWUJUD) "[Terwujud]" else "[Impian]"
+                            "$statusLabel ${item.title}${if (item.targetTimeLabel.isNotBlank()) " (Target: ${item.targetTimeLabel})" else ""}"
+                        }
+                    val bookWishlist = state.curatedItems
+                        .filter {
+                            it.kind == CuratedKinds.BOOK &&
+                                it.statusOrTag.contains("Ingin Dibaca", ignoreCase = true) &&
+                                (query.isBlank() || query in it.title.lowercase())
+                        }
+                        .take(10)
+                        .map { "[Ingin Dibaca] ${it.title}" }
+                    AiToolResult(
+                        payload = jsonOf(
+                            "dream_wall_count" to state.dreamWallItems.size,
+                            "wishlist_items" to dreamHits,
+                            "book_wishlist" to bookWishlist
+                        ),
+                        badgeLabel = "Wishlist"
+                    )
+                }
+
+                "create_wishlist_item" -> {
+                    val title = args["title"].asTrimmedString()
+                    if (title.isBlank()) {
+                        return@withContext AiToolResult(jsonOf("error" to "Judul wishlist tidak boleh kosong"))
+                    }
+                    val description = args["description"].asTrimmedString()
+                    val reason = args["reason"].asTrimmedString()
+                    val targetTimeLabel = args["target_time_label"].asTrimmedString()
+                    _aiUiState.update {
+                        it.copy(
+                            pendingAction = PendingAiAction.CreateWishlistItem(
+                                title = title,
+                                description = description,
+                                reason = reason,
+                                targetTimeLabel = targetTimeLabel
+                            )
+                        )
+                    }
+                    AiToolResult(
+                        payload = jsonOf(
+                            "status" to "awaiting_user_confirmation",
+                            "message" to "Kartu konfirmasi tambah wishlist ditampilkan. Minta pengguna mengetuk Setujui."
+                        ),
+                        badgeLabel = "Konfirmasi Wishlist"
+                    )
+                }
+
                 "navigate_to_section" -> {
                     val section = args["section"].asTrimmedString().lowercase()
                     val targetRoute = when (section) {
@@ -2091,10 +2889,7 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
                         "productivity" -> Routes.PRODUCTIVITY
                         "browser" -> Routes.browser()
                         "spatial_gallery" -> Routes.spatialGallery()
-                        "school_hub" -> Routes.SCHOOL_HUB
-                        "school_planner" -> Routes.SCHOOL_PLANNER
-                        "cornell_notes" -> Routes.cornellList()
-                        "learning_archive" -> Routes.learningArchive()
+                        "dream_wall", "wishlist" -> Routes.DREAM_WALL
                         else -> null
                     }
                     if (targetRoute != null) {
@@ -3194,7 +3989,163 @@ class UniverseViewModel(application: Application) : AndroidViewModel(application
         else -> "Minggu"
     }
 
+    // Personal Collection Engine: Manual Movies & Movie Diary
+    fun saveManualMovie(
+        id: Long = 0L,
+        title: String,
+        originalTitle: String,
+        originalLanguage: String,
+        year: Int,
+        runtimeMinutes: Int,
+        genresCsv: String,
+        overview: String,
+        director: String,
+        posterUri: Uri?,
+        removeExistingPoster: Boolean = false,
+        isWatched: Boolean,
+        isWatchlist: Boolean,
+        isFavorite: Boolean,
+        rating: Float,
+        review: String,
+        shortQuote: String,
+        watchedDateMillis: Long = 0L,
+        onDone: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            collectionEngineRepository.saveManualMovie(
+                id = id,
+                title = title,
+                originalTitle = originalTitle,
+                originalLanguage = originalLanguage,
+                releaseYear = year,
+                runtimeMinutes = runtimeMinutes,
+                genresCsv = genresCsv,
+                overview = overview,
+                directorOrCreator = director,
+                localPosterUri = posterUri,
+                removeExistingPoster = removeExistingPoster,
+                isWatched = isWatched,
+                isWatchlist = isWatchlist,
+                isFavorite = isFavorite,
+                personalRating = rating,
+                personalReview = review,
+                shortQuote = shortQuote,
+                watchedDateMillis = watchedDateMillis
+            ).onSuccess { saved ->
+                emitFeedback(
+                    UiFeedback.Success(
+                        if (id == 0L) "“${saved.title}” tersimpan ke katalog film."
+                        else "Perubahan pada “${saved.title}” disimpan."
+                    )
+                )
+                onDone(saved.id)
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal menyimpan film: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun updatePersonalMovie(movie: PersonalMovieEntity) {
+        viewModelScope.launch {
+            collectionEngineRepository.updateMovie(movie)
+                .onFailure { err -> emitFeedback(UiFeedback.Error("Gagal memperbarui film: ${err.localizedMessage}")) }
+        }
+    }
+
+    fun deletePersonalMovie(movie: PersonalMovieEntity, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            collectionEngineRepository.deleteMovie(movie)
+                .onSuccess {
+                    emitFeedback(UiFeedback.Success("“${movie.title}” dihapus dari katalog film."))
+                    onDeleted()
+                }
+                .onFailure { err -> emitFeedback(UiFeedback.Error("Gagal menghapus film: ${err.localizedMessage}")) }
+        }
+    }
+
+    fun logMovieDiaryEntry(
+        movieId: Long,
+        watchedDateMillis: Long,
+        rating: Float,
+        note: String,
+        isRewatch: Boolean
+    ) {
+        viewModelScope.launch {
+            collectionEngineRepository.logMovieDiary(
+                movieId = movieId,
+                watchedDateMillis = watchedDateMillis,
+                rating = rating,
+                note = note,
+                isRewatch = isRewatch
+            ).onSuccess {
+                emitFeedback(UiFeedback.Success("Tercatat di Movie Diary."))
+            }.onFailure { err ->
+                emitFeedback(UiFeedback.Error("Gagal mencatat diary: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun deleteMovieDiaryEntry(entryId: Long) {
+        viewModelScope.launch {
+            collectionEngineRepository.deleteDiaryEntry(entryId)
+                .onSuccess { emitFeedback(UiFeedback.Success("Entri diary dihapus.")) }
+        }
+    }
+
+    fun addMovieToCustomCollection(collectionId: Long, movie: PersonalMovieEntity) {
+        viewModelScope.launch {
+            collectionEngineRepository.addMovieToCustomCollection(collectionId, movie)
+                .onSuccess { added ->
+                    emitFeedback(
+                        UiFeedback.Success(
+                            if (added) "Film ditambahkan ke koleksi." else "Film sudah ada di koleksi tersebut."
+                        )
+                    )
+                }
+        }
+    }
+
+    fun removeCollectionEngineItem(itemId: Long) {
+        viewModelScope.launch {
+            collectionEngineRepository.removeEngineItem(itemId)
+                .onSuccess { emitFeedback(UiFeedback.Success("Item dikeluarkan dari koleksi.")) }
+        }
+    }
+
+    fun createCategorizedCollection(
+        title: String,
+        description: String,
+        category: CollectionCategory,
+        coverUri: Uri?
+    ) {
+        saveCollection(
+            id = 0L,
+            title = title,
+            description = description,
+            coverUri = coverUri,
+            isFavorite = false
+        ) { newId ->
+            viewModelScope.launch {
+                collectionEngineRepository.setCollectionCategory(newId, category)
+            }
+        }
+    }
+
 }
+
+private data class NotesArchiveBundle(
+    val folders: List<NoteFolderEntity>,
+    val archived: List<WritingEntryEntity>,
+    val trashed: List<WritingEntryEntity>,
+    val dreamWallItems: List<DreamWallEntity>
+)
+
+private data class CollectionEngineBundle(
+    val movies: List<PersonalMovieEntity>,
+    val diaryEntries: List<MovieDiaryEntryEntity>,
+    val metas: List<CollectionMetaEntity>,
+    val items: List<CollectionEngineItemEntity>
+)
 
 private data class LearningTransientFlags(
     val pendingArchiveSuggestion: PendingArchiveSuggestion? = null,
@@ -3214,3 +4165,51 @@ private data class OwnerLearningBundle(
     val materials: List<LearningMaterialEntity>,
     val assessments: List<LearningAssessmentEntity>
 )
+
+internal fun describePersuariScreenForLunari(route: String?): String? {
+    val clean = route?.substringBefore('?')?.substringBefore('/')?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    return when (clean) {
+        Routes.HOME -> "Beranda Persuari"
+        Routes.LIBRARY -> "Pustaka & Arsip"
+        Routes.LIBRARY_SECTION.substringBefore('/') -> "Sub-bagian Pustaka & Arsip"
+        Routes.CREATE -> "Menu Buat Konten"
+        Routes.EXPLORE -> "Explore • Ruang Iman"
+        Routes.EXPLORE_DETAIL.substringBefore('/') -> "Ruang Iman • Bacaan & Galeri Islam 3D"
+        Routes.PROFILE -> "Profil Pengguna"
+        Routes.PROFILE_EDIT -> "Edit Profil"
+        Routes.PERSONALIZATION_SETTINGS -> "Pengaturan Personalisasi"
+        Routes.THEME_STUDIO -> "Studio Tema"
+        Routes.BACKUP_RESTORE -> "Cadangan & Pemulihan"
+        Routes.JOURNAL_EDITOR.substringBefore('/') -> "Editor Jurnal & Refleksi"
+        Routes.JOURNAL_DETAIL.substringBefore('/') -> "Detail Jurnal"
+        Routes.WRITING_EDITOR.substringBefore('/') -> "Editor Catatan & Tulisan"
+        Routes.ARTICLE_READER.substringBefore('/') -> "Pembaca Artikel"
+        Routes.NOTES_DASHBOARD -> "Dashboard Catatan"
+        Routes.SPATIAL_GALLERY.substringBefore('?') -> "Galeri Spasial 3D"
+        Routes.PRODUCTIVITY -> "Kalender & Tugas"
+        Routes.DREAM_WALL -> "Dream Wall & Wishlist"
+        Routes.BOOK_DETAIL.substringBefore('/'),
+        Routes.BOOK_READER.substringBefore('/'),
+        Routes.PDF_READER.substringBefore('/') -> "Buku & Pembaca PDF"
+        Routes.MOVIES_CATALOG,
+        Routes.MOVIE_DETAIL.substringBefore('/'),
+        Routes.MOVIE_EDITOR.substringBefore('/'),
+        Routes.MOVIE_DIARY -> "Arsip Film & Diari Tontonan"
+        Routes.COLLECTIONS_HUB,
+        Routes.COLLECTION_EDITOR.substringBefore('/'),
+        Routes.COLLECTION_DETAIL.substringBefore('/') -> "Koleksi Pribadi"
+        Routes.WEB_CLIP_ARCHIVE,
+        Routes.WEB_CLIP_DETAIL.substringBefore('/') -> "Arsip Klip Web"
+        Routes.SCHOOL_HUB -> "Ruang Sekolah"
+        Routes.SCHOOL_PLANNER -> "Jadwal & Planner Sekolah"
+        Routes.CORNELL_LIST.substringBefore('?'),
+        Routes.CORNELL_EDITOR.substringBefore('/') -> "Catatan Cornell"
+        Routes.LEARNING_ARCHIVE.substringBefore('?') -> "Arsip Belajar Pribadi"
+        Routes.BROWSER.substringBefore('?') -> "Browser Internal Persuari"
+        Routes.LUNARI_STUDIO -> "Studio Lunari"
+        Routes.LUNARI_CHESS -> "Arena Catur Lunari"
+        Routes.WIDGETS_SETTINGS -> "Pengaturan Widget"
+        else -> null
+    }
+}

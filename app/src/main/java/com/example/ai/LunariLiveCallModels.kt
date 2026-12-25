@@ -91,24 +91,19 @@ data class LiveCallMetrics(
 )
 
 /**
- * Vocal character derived from the user's attached audio reference
- * (WhatsApp_Audio_2026-12-04_at_10.03.36_PM_24a6edc3.mpeg):
- * - Warm, casual, articulate young-adult Indonesian male conversational delivery,
- *   relaxed medium tempo, approachable calm chest tone, friendly subtle wit.
+ * Lunari vocal identity using the official prebuilt Gemini female voice "Achernar":
+ * - Soft, calm, warm, intelligent, friendly Indonesian conversational delivery (non-robotic).
  *
- * Gemini Live API provides 30 prebuilt HD voices via SpeechConfig(Voice); direct
- * arbitrary audio-file cloning is not natively supported. "Achird" (Friendly Male)
- * paired with explicit Indonesian prosody directives in systemInstruction delivers the
- * closest natural match across Live API sessions, while on-device TTS uses tuned
- * warm male pitch (0.95f) and conversational cadence (1.02f).
+ * Sent identically to both Gemini Live API and Gemini TTS via SpeechConfig(Voice("Achernar"))
+ * without silent substitution to another voice name.
  */
 object LunariVoiceProfile {
-    const val GEMINI_LIVE_VOICE_NAME = "Achird"
-    const val VOICE_IDENTITY_LABEL = "Achird • Pria Muda Hangat & Santai"
-    const val TTS_PITCH_MULTIPLIER = 0.95f
-    const val TTS_SPEECH_RATE = 1.02f
+    const val GEMINI_LIVE_VOICE_NAME = "Achernar"
+    const val VOICE_IDENTITY_LABEL = "Achernar • Perempuan Lembut & Tenang"
+    const val TTS_PITCH_MULTIPLIER = 1.00f
+    const val TTS_SPEECH_RATE = 1.00f
     const val VOICE_LIMITATION_NOTE =
-        "Gemini Live API menggunakan suara prebuilt resmi ($GEMINI_LIVE_VOICE_NAME — ramah, hangat, pria muda) dengan instruksi intonasi yang disesuaikan terhadap audio referensi pengguna, karena kloning suara mentah dari berkas audio belum didukung langsung oleh endpoint Firebase AI Logic Live."
+        "Gemini Live API menggunakan suara perempuan prebuilt resmi ($GEMINI_LIVE_VOICE_NAME — lembut, tenang, hangat, dan ramah). Sistem tidak akan menggantinya diam-diam dengan suara lain bila endpoint menolak suara tersebut."
 }
 
 data class LiveCallUiState(

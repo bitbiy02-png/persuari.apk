@@ -20,23 +20,40 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.CollectionEntity
 import com.example.data.local.MediaItemEntity
 import com.example.data.local.MediaTypes
 import com.example.data.local.PhotoOrientations
+import com.example.ui.collections.OceanBlueBackground
+import com.example.ui.collections.OceanBlueColors
+import com.example.ui.collections.rememberOceanPalette
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private val SUGGESTED_PHOTO_TAGS = listOf(
+    "senja", "perjalanan", "potret", "hujan", "malam", "alam", "sahabat", "arsitektur", "tenang", "laut"
+)
+
+private val SUGGESTED_VIDEO_TAGS = listOf(
+    "kenangan", "liburan", "malam", "alam", "musik", "harian", "sinematik", "hujan", "perjalanan"
+)
 
 @Composable
 fun MediaUploadScreen(
@@ -58,13 +75,13 @@ fun MediaUploadScreen(
     val context = LocalContext.current
     val uColors = LocalUniverseColors.current
 
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var tags by remember { mutableStateOf("") }
-    var selectedCollectionId by remember { mutableStateOf<Long?>(null) }
-    var isFavorite by remember { mutableStateOf(false) }
-    var selectedOrientation by remember { mutableStateOf(PhotoOrientations.PORTRAIT) }
+    var selectedUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var tags by rememberSaveable { mutableStateOf("") }
+    var selectedCollectionId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isFavorite by rememberSaveable { mutableStateOf(false) }
+    var selectedOrientation by rememberSaveable { mutableStateOf(PhotoOrientations.PORTRAIT) }
     var autoDetectedLabel by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(selectedUri, isVideo) {
@@ -87,35 +104,79 @@ fun MediaUploadScreen(
         }
     }
 
+    fun acceptUri(uri: Uri?) {
+        if (uri == null) return
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        selectedUri = uri
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) selectedUri = uri
-    }
+    ) { uri -> acceptUri(uri) }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) selectedUri = uri
+    ) { uri -> acceptUri(uri) }
+
+    fun launchGalleryOrFallback() {
+        val mime = if (isVideo) "video/*" else "image/*"
+        try {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(
+                    if (isVideo) ActivityResultContracts.PickVisualMedia.VideoOnly
+                    else ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        } catch (_: android.content.ActivityNotFoundException) {
+            runCatching { documentPickerLauncher.launch(arrayOf(mime)) }.onFailure { err ->
+                android.widget.Toast.makeText(
+                    context,
+                    SafeImageProcessor.describeError(err),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        } catch (t: Throwable) {
+            runCatching { documentPickerLauncher.launch(arrayOf(mime)) }.onFailure { err ->
+                android.widget.Toast.makeText(
+                    context,
+                    SafeImageProcessor.describeError(err ?: t),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
-    UniverseBackdrop {
+    val palette = rememberOceanPalette()
+
+    OceanBlueBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            EditorialTopBar(
-                title = if (isVideo) "Unggah Video" else "Unggah Foto",
-                subtitle = "Arsip Permanen Lokal",
+            StudioFloatingTopBar(
+                title = if (isVideo) "Arsip Video Baru" else "Arsip Foto Baru",
+                subtitle = if (isVideo) "Simpan potongan gerak & suara" else "Bingkai momen pribadimu",
                 onBack = onBack,
-                actions = {
+                saveLabel = "Simpan",
+                isBusy = isBusy,
+                saveTestTag = "save_media_button",
+                onSave = {
+                    val orientationToSave = if (isVideo) PhotoOrientations.AUTO else selectedOrientation
+                    onSave(selectedUri, title, description, tags, selectedCollectionId, isFavorite, orientationToSave)
+                },
+                leadingAction = {
                     IconButton(onClick = { isFavorite = !isFavorite }) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "Favorit",
-                            tint = if (isFavorite) uColors.primary else uColors.inkMuted
+                            tint = if (isFavorite) OceanBlueColors.StarGold else palette.textSecondary
                         )
                     }
                 }
@@ -125,237 +186,220 @@ fun MediaUploadScreen(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 210.dp, max = 260.dp)
-                        .testTag("pick_media_box")
-                        .clickable {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(
-                                    if (isVideo) ActivityResultContracts.PickVisualMedia.VideoOnly
-                                    else ActivityResultContracts.PickVisualMedia.ImageOnly
-                                )
-                            )
-                        },
-                    shape = MaterialTheme.shapes.large,
-                    color = uColors.cardSurface,
-                    border = BorderStroke(1.dp, uColors.hairlineBorder)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
-                        val currentUri = selectedUri
-                        if (currentUri != null) {
-                            if (!isVideo) {
-                                val previewMod = if (selectedOrientation == PhotoOrientations.LANDSCAPE) {
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(16f / 9f)
-                                        .clip(RoundedCornerShape(12.dp))
+                // 1. Hero Visual Canvas & Borderless Title Stage
+                StudioHeroStageCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 210.dp, max = 268.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (palette.isDark) Color(0xFF0A1927) else palette.accentSoft)
+                                .clickable { launchGalleryOrFallback() }
+                                .testTag("pick_media_box"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val currentUri = selectedUri
+                            if (currentUri != null) {
+                                if (!isVideo) {
+                                    val previewMod = if (selectedOrientation == PhotoOrientations.LANDSCAPE) {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(16f / 9f)
+                                    } else {
+                                        Modifier
+                                            .fillMaxHeight()
+                                            .aspectRatio(0.75f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                    }
+                                    BoundedAsyncImage(
+                                        model = currentUri,
+                                        contentDescription = "Pratinjau foto",
+                                        modifier = previewMod,
+                                        contentScale = ContentScale.Crop,
+                                        maxDecodePx = 960
+                                    )
                                 } else {
-                                    Modifier
-                                        .height(224.dp)
-                                        .aspectRatio(0.75f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                }
-                                BoundedAsyncImage(
-                                    model = currentUri,
-                                    contentDescription = "Pratinjau foto",
-                                    modifier = previewMod,
-                                    contentScale = ContentScale.Crop,
-                                    maxDecodePx = 960
-                                )
-                            } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(16.dp)
-                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(58.dp)
-                                            .clip(CircleShape)
-                                            .background(uColors.primarySoft),
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    if (palette.isDark) {
+                                                        listOf(
+                                                            OceanBlueColors.OceanBlue.copy(alpha = 0.30f),
+                                                            OceanBlueColors.DeepSea.copy(alpha = 0.92f)
+                                                        )
+                                                    } else {
+                                                        listOf(
+                                                            palette.accentSoft,
+                                                            palette.surfaceElevated
+                                                        )
+                                                    }
+                                                )
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.PlayArrow,
-                                            contentDescription = "Video dipilih",
-                                            tint = uColors.primary,
-                                            modifier = Modifier.size(32.dp)
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.padding(18.dp)
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = palette.accent.copy(alpha = 0.22f),
+                                                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.5f)),
+                                                modifier = Modifier.size(62.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.PlayArrow,
+                                                        contentDescription = "Video dipilih",
+                                                        tint = if (palette.isDark) OceanBlueColors.SoftWhite else palette.accent,
+                                                        modifier = Modifier.size(34.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "Video siap diabadikan",
+                                                fontFamily = PlayfairDisplayFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 18.sp,
+                                                color = palette.textPrimary
+                                            )
+                                            Text(
+                                                text = currentUri.lastPathSegment?.substringAfterLast('/') ?: "Berkas video terpilih",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                                                color = palette.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                    Text(
-                                        text = "Video siap diimpor ke penyimpanan permanen",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = uColors.inkPrimary
-                                    )
-                                    Text(
-                                        text = currentUri.lastPathSegment ?: "Berkas video terpilih",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = uColors.inkSecondary
-                                    )
                                 }
-                            }
-                        } else {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isVideo) Icons.Outlined.VideoCall else Icons.Outlined.AddPhotoAlternate,
-                                    contentDescription = "Pilih media",
-                                    tint = uColors.primary,
-                                    modifier = Modifier.size(36.dp)
+
+                                StudioReplacePill(
+                                    label = if (isVideo) "Ganti video" else "Ganti foto",
+                                    icon = if (isVideo) Icons.Outlined.VideoLibrary else Icons.Outlined.PhotoCamera,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
                                 )
-                                Text(
-                                    text = if (isVideo) "Ketuk untuk memilih video" else "Ketuk untuk memilih foto",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = uColors.inkPrimary
-                                )
-                                Text(
-                                    text = "Disalin aman ke ruang privat aplikasi",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = uColors.inkSecondary
+                            } else {
+                                StudioArtworkPlaceholder(
+                                    icon = if (isVideo) Icons.Outlined.VideoCall else Icons.Outlined.AddPhotoAlternate,
+                                    label = if (isVideo) "Ketuk untuk memilih video" else "Ketuk untuk memilih foto",
+                                    hint = "Disalin aman ke ruang privat Persuari",
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
+
+                        // Borderless Editorial Title right inside the hero stage
+                        StudioHeroTitleField(
+                            overline = if (isVideo) "Judul Video" else "Judul Momen",
+                            value = title,
+                            placeholder = if (isVideo) "Tulis judul video..." else "Beri nama momen ini...",
+                            onValueChange = { title = it },
+                            inputTestTag = "media_title_input"
+                        )
                     }
                 }
 
+                // 2. Quick Picker & Favorite Pills
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    StudioShortcutPill(
+                        label = if (isVideo) "Galeri Video" else "Galeri Foto",
+                        icon = if (isVideo) Icons.Outlined.VideoLibrary else Icons.Outlined.PhotoLibrary,
+                        emphasized = true,
+                        onClick = { launchGalleryOrFallback() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioShortcutPill(
+                        label = "Berkas",
+                        icon = Icons.Outlined.FolderOpen,
                         onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(
-                                    if (isVideo) ActivityResultContracts.PickVisualMedia.VideoOnly
-                                    else ActivityResultContracts.PickVisualMedia.ImageOnly
-                                )
-                            )
+                            runCatching {
+                                documentPickerLauncher.launch(arrayOf(if (isVideo) "video/*" else "image/*"))
+                            }.onFailure { err ->
+                                android.widget.Toast.makeText(
+                                    context,
+                                    SafeImageProcessor.describeError(err),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
                         },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, uColors.hairlineBorder)
-                    ) {
-                        Text("Galeri Foto", color = uColors.primary)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            documentPickerLauncher.launch(arrayOf(if (isVideo) "video/*" else "image/*"))
-                        },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, uColors.hairlineBorder)
-                    ) {
-                        Text("Pilih Berkas", color = uColors.inkSecondary)
-                    }
+                        modifier = Modifier.weight(0.75f)
+                    )
                 }
 
+                // 3. Orientation selector for Photos (preserves testTags)
                 if (!isVideo) {
                     PhotoOrientationSelector(
                         selectedOrientation = selectedOrientation,
                         helperText = autoDetectedLabel
-                            ?: "Pilih pengelompokan foto di galeri agar susunan rapi.",
+                            ?: "Susunan galeri otomatis menyesuaikan pilihanmu.",
                         onSelect = { selectedOrientation = it }
                     )
                 }
 
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(if (isVideo) "Judul Video" else "Judul Foto") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("media_title_input"),
-                    colors = universeTextFieldColors()
-                )
-
-                OutlinedTextField(
+                // 4. Story / Reflection Scrapbook Card
+                StudioReflectionCard(
+                    heading = if (isVideo) "Cerita di Balik Video" else "Cerita di Balik Foto",
                     value = description,
+                    placeholder = if (isVideo) {
+                        "Apa yang membuat rekaman ini ingin kamu simpan? Tulis suasananya di sini..."
+                    } else {
+                        "Di mana foto ini diambil, dan apa yang kamu rasakan saat itu?"
+                    },
                     onValueChange = { description = it },
-                    label = { Text("Deskripsi atau Cerita di Baliknya") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = universeTextFieldColors()
+                    minTextHeightDp = 96
                 )
 
-                OutlinedTextField(
-                    value = tags,
-                    onValueChange = { tags = it },
-                    label = { Text("Tag (pisahkan dengan koma)") },
-                    placeholder = { Text("senja, kenangan, perjalanan") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = universeTextFieldColors()
+                // 5. Visual FlowRow Tag Picker (zero CSV typing)
+                StudioTagFlowPicker(
+                    heading = "Suasana & Tag",
+                    suggestedTags = if (isVideo) SUGGESTED_VIDEO_TAGS else SUGGESTED_PHOTO_TAGS,
+                    tagsCsv = tags,
+                    onTagsCsvChange = { tags = it },
+                    customPlaceholder = "Mis. pantai, 2026..."
                 )
 
+                // 6. Optional Collection Chips
                 if (collections.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "MASUKKAN KE KOLEKSI (OPSIONAL)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = uColors.inkMuted
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StudioEyebrowLabel("Simpan ke Koleksi (Opsional)")
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            UniverseTagChip(
+                            StudioOptionPill(
                                 label = "Tanpa Koleksi",
-                                selected = selectedCollectionId == null,
+                                active = selectedCollectionId == null,
+                                icon = Icons.Outlined.LayersClear,
+                                palette = palette,
                                 onClick = { selectedCollectionId = null }
                             )
                             collections.forEach { col ->
-                                UniverseTagChip(
+                                StudioOptionPill(
                                     label = col.title,
-                                    selected = selectedCollectionId == col.id,
+                                    active = selectedCollectionId == col.id,
+                                    icon = Icons.Outlined.CollectionsBookmark,
+                                    palette = palette,
                                     onClick = { selectedCollectionId = col.id }
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            Surface(
-                color = uColors.bg,
-                border = BorderStroke(0.5.dp, uColors.hairlineBorder)
-            ) {
-                Button(
-                    onClick = {
-                        val orientationToSave = if (isVideo) PhotoOrientations.AUTO else selectedOrientation
-                        onSave(selectedUri, title, description, tags, selectedCollectionId, isFavorite, orientationToSave)
-                    },
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                        .height(50.dp)
-                        .testTag("save_media_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = uColors.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Menyimpan...")
-                    } else {
-                        Text(if (isVideo) "Simpan Video Permanen" else "Simpan Foto Permanen")
-                    }
-                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -415,91 +459,26 @@ fun MediaDetailScreen(
             mutableStateOf(resolvePhotoOrientationTag(target))
         }
 
+        val palette = rememberOceanPalette()
         ModalBottomSheet(
             onDismissRequest = { editingItem = null },
-            containerColor = uColors.cardSurface,
-            contentColor = uColors.inkPrimary
+            containerColor = palette.bgBottom,
+            contentColor = palette.textPrimary,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (target.type == MediaTypes.VIDEO) "Sunting Detail Video" else "Sunting Detail Foto",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = uColors.inkPrimary
-                    )
-                    IconButton(onClick = { editingItem = null }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Tutup", tint = uColors.inkMuted)
-                    }
-                }
-                OutlinedTextField(
-                    value = editTitle,
-                    onValueChange = { editTitle = it },
-                    label = { Text("Judul") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = universeTextFieldColors()
-                )
-                OutlinedTextField(
-                    value = editDesc,
-                    onValueChange = { editDesc = it },
-                    label = { Text("Deskripsi atau Cerita") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = universeTextFieldColors()
-                )
-                OutlinedTextField(
-                    value = editTags,
-                    onValueChange = { editTags = it },
-                    label = { Text("Tag (pisahkan koma)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = universeTextFieldColors()
-                )
-                if (target.type != MediaTypes.VIDEO) {
-                    PhotoOrientationSelector(
-                        selectedOrientation = editOrientation,
-                        helperText = "Atur kelompok foto pada arsip galeri & tampilan buku.",
-                        onSelect = { editOrientation = it }
-                    )
-                }
-                if (collections.isNotEmpty()) {
-                    Text(
-                        text = "KOLEKSI",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = uColors.inkMuted
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        UniverseTagChip(
-                            label = "Tanpa Koleksi",
-                            selected = editCollectionId == null,
-                            onClick = { editCollectionId = null }
-                        )
-                        collections.forEach { col ->
-                            UniverseTagChip(
-                                label = col.title,
-                                selected = editCollectionId == col.id,
-                                onClick = { editCollectionId = col.id }
-                            )
-                        }
-                    }
-                }
-                Button(
-                    onClick = {
+                StudioFloatingTopBar(
+                    title = if (target.type == MediaTypes.VIDEO) "Sunting Video" else "Sunting Foto",
+                    subtitle = "Perbarui cerita & suasana",
+                    backIcon = Icons.Outlined.Close,
+                    useStatusBarPadding = false,
+                    onBack = { editingItem = null },
+                    onSave = {
                         onUpdateMetadata(
                             target,
                             editTitle,
@@ -510,19 +489,95 @@ fun MediaDetailScreen(
                             if (target.type == MediaTypes.VIDEO) PhotoOrientations.AUTO else editOrientation
                         )
                         editingItem = null
-                    },
-                    shape = RoundedCornerShape(50),
+                    }
+                )
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = uColors.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text("Simpan Perubahan")
+                    StudioHeroStageCard {
+                        StudioHeroTitleField(
+                            overline = if (target.type == MediaTypes.VIDEO) "Judul Video" else "Judul Foto",
+                            value = editTitle,
+                            placeholder = "Beri nama momen ini...",
+                            onValueChange = { editTitle = it }
+                        )
+                    }
+                    StudioReflectionCard(
+                        heading = "Cerita di Baliknya",
+                        value = editDesc,
+                        placeholder = "Tulis kesan atau catatan kecil...",
+                        onValueChange = { editDesc = it },
+                        minTextHeightDp = 88
+                    )
+                    StudioTagFlowPicker(
+                        heading = "Suasana & Tag",
+                        suggestedTags = if (target.type == MediaTypes.VIDEO) SUGGESTED_VIDEO_TAGS else SUGGESTED_PHOTO_TAGS,
+                        tagsCsv = editTags,
+                        onTagsCsvChange = { editTags = it }
+                    )
+                    if (target.type != MediaTypes.VIDEO) {
+                        PhotoOrientationSelector(
+                            selectedOrientation = editOrientation,
+                            helperText = "Atur kelompok foto pada arsip galeri & tampilan buku.",
+                            onSelect = { editOrientation = it }
+                        )
+                    }
+                    if (collections.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StudioEyebrowLabel("Koleksi")
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StudioOptionPill(
+                                    label = "Tanpa Koleksi",
+                                    active = editCollectionId == null,
+                                    icon = Icons.Outlined.LayersClear,
+                                    palette = palette,
+                                    onClick = { editCollectionId = null }
+                                )
+                                collections.forEach { col ->
+                                    StudioOptionPill(
+                                        label = col.title,
+                                        active = editCollectionId == col.id,
+                                        icon = Icons.Outlined.CollectionsBookmark,
+                                        palette = palette,
+                                        onClick = { editCollectionId = col.id }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            editingItem = null
+                            pendingDeleteItem = target
+                        },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.8.dp, Color(0xFFFF8A8A).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("media_edit_delete_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFF8A8A),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (target.type == MediaTypes.VIDEO) "Hapus Video" else "Hapus Foto",
+                            color = Color(0xFFFF8A8A)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
                 }
-                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -572,16 +627,12 @@ fun PhotoOrientationSelector(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uColors = LocalUniverseColors.current
+    val palette = rememberOceanPalette()
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "ORIENTASI TAMPILAN FOTO",
-            style = MaterialTheme.typography.labelSmall,
-            color = uColors.inkMuted
-        )
+        StudioEyebrowLabel("Bingkai Tampilan Foto")
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -609,8 +660,8 @@ fun PhotoOrientationSelector(
         }
         Text(
             text = helperText,
-            style = MaterialTheme.typography.bodySmall,
-            color = uColors.inkSecondary
+            style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
+            color = palette.textMuted
         )
     }
 }
@@ -624,17 +675,17 @@ private fun OrientationChoiceCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uColors = LocalUniverseColors.current
+    val palette = rememberOceanPalette()
     Surface(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) uColors.primarySoft else uColors.cardSurface,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) palette.activePillBg else palette.glassSurface,
         border = BorderStroke(
-            width = if (selected) 1.6.dp else 1.dp,
-            color = if (selected) uColors.primary else uColors.hairlineBorder
+            width = if (selected) 1.2.dp else 0.7.dp,
+            color = if (selected) palette.accent.copy(alpha = 0.78f) else palette.border
         )
     ) {
         Row(
@@ -646,33 +697,36 @@ private fun OrientationChoiceCard(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) uColors.primary.copy(alpha = 0.18f) else uColors.sandSurface),
+                    .background(
+                        if (selected) palette.accent.copy(alpha = 0.24f)
+                        else palette.accentSoft
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = if (selected) uColors.primary else uColors.inkSecondary,
-                    modifier = Modifier.size(20.dp)
+                    tint = if (selected) palette.activePillText else palette.textSecondary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (selected) uColors.primaryDeep else uColors.inkPrimary
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (selected) palette.activePillText else palette.textPrimary
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = uColors.inkSecondary
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (selected) palette.activePillText.copy(alpha = 0.82f) else palette.textMuted
                 )
             }
             if (selected) {
                 Icon(
                     imageVector = Icons.Outlined.CheckCircle,
                     contentDescription = "$title dipilih",
-                    tint = uColors.primary,
+                    tint = palette.activePillText,
                     modifier = Modifier.size(18.dp)
                 )
             }

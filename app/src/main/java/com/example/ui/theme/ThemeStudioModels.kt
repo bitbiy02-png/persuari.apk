@@ -83,7 +83,11 @@ enum class ThemeIllustrationId(val id: String) {
     VINTAGE_PAPER("vintage_paper"),
     LAVENDER_MIST("lavender_mist"),
     OCEAN_GLASS("ocean_glass"),
-    FOREST_CANOPY("forest_canopy");
+    FOREST_CANOPY("forest_canopy"),
+    CLOUD_BLUE("cloud_blue"),
+    BLUSH_PINK("blush_pink"),
+    CLOUD_PINK_BLUE("cloud_pink_blue"),
+    CLOUD_YELLOW_BLUE("cloud_yellow_blue");
 
     companion object {
         fun fromId(id: String?): ThemeIllustrationId =
@@ -132,6 +136,10 @@ object DefaultThemes {
     const val LAVENDER_DREAM_ID = "lavender_dream"
     const val OCEAN_GLASS_ID = "ocean_glass"
     const val FOREST_MEMORIES_ID = "forest_memories"
+    const val CLOUD_BLUE_ID = "cloud_blue"
+    const val BLUSH_PINK_ID = "blush_pink"
+    const val CLOUD_PINK_BLUE_ID = "cloud_pink_blue"
+    const val CLOUD_YELLOW_BLUE_ID = "cloud_yellow_blue"
 
     val AquaDream = UniverseThemeDefinition(
         id = AQUA_DREAM_ID,
@@ -277,8 +285,108 @@ object DefaultThemes {
         presetIllustration = ThemeIllustrationId.FOREST_CANOPY
     )
 
+    val CloudBlue = UniverseThemeDefinition(
+        id = CLOUD_BLUE_ID,
+        name = "Cloud Blue",
+        description = "Biru langit pastel lembut dengan kartu putih bersih dan tipografi editorial tenang",
+        isBuiltIn = true,
+        isDark = false,
+        backgroundHex = 0xFFB8CFF0,
+        backgroundSecondaryHex = 0xFFDCE8F8,
+        primaryHex = 0xFF3A6EA5,
+        secondaryHex = 0xFF6B96C8,
+        accentHex = 0xFF5A8AC4,
+        cardSurfaceHex = 0xFFF7FAFE,
+        textPrimaryHex = 0xFF213A5E,
+        borderHex = 0xFFD2E1F4,
+        fontFamily = ThemeFontFamily.PLUS_JAKARTA,
+        fontScale = 1.0f,
+        cornerRadiusDp = 24f,
+        cardStyle = ThemeCardStyle.ELEVATED,
+        shadowIntensity = 0.14f,
+        panelTransparency = 0.96f,
+        backgroundMode = ThemeBackgroundMode.PRESET_ILLUSTRATION,
+        presetIllustration = ThemeIllustrationId.CLOUD_BLUE
+    )
+
+    val BlushPink = UniverseThemeDefinition(
+        id = BLUSH_PINK_ID,
+        name = "Blush Pink",
+        description = "Nuansa pink pastel hangat dengan lembaran krem lembut dan aksen mawar editorial",
+        isBuiltIn = true,
+        isDark = false,
+        backgroundHex = 0xFFE5A4BF,
+        backgroundSecondaryHex = 0xFFF3ECEF,
+        primaryHex = 0xFFAD416E,
+        secondaryHex = 0xFFE293B2,
+        accentHex = 0xFFD9729B,
+        cardSurfaceHex = 0xFFF8F4EE,
+        textPrimaryHex = 0xFF3A2430,
+        borderHex = 0xFFE7D3DC,
+        fontFamily = ThemeFontFamily.PLUS_JAKARTA,
+        fontScale = 1.0f,
+        cornerRadiusDp = 26f,
+        cardStyle = ThemeCardStyle.ELEVATED,
+        shadowIntensity = 0.14f,
+        panelTransparency = 0.97f,
+        backgroundMode = ThemeBackgroundMode.PRESET_ILLUSTRATION,
+        presetIllustration = ThemeIllustrationId.BLUSH_PINK
+    )
+
+    val CloudPinkBlue = UniverseThemeDefinition(
+        id = CLOUD_PINK_BLUE_ID,
+        name = "Cloud Pink & Blue",
+        description = "Perpaduan gradien pink pastel, biru langit, dan putih awan yang lembut dan harmonis",
+        isBuiltIn = true,
+        isDark = false,
+        backgroundHex = 0xFFF3BDD7,
+        backgroundSecondaryHex = 0xFFA2CDFA,
+        primaryHex = 0xFF5366A8,
+        secondaryHex = 0xFFD97FA8,
+        accentHex = 0xFF5B92D6,
+        cardSurfaceHex = 0xFFFCFBFD,
+        textPrimaryHex = 0xFF282E4A,
+        borderHex = 0xFFD8CEE8,
+        fontFamily = ThemeFontFamily.PLUS_JAKARTA,
+        fontScale = 1.0f,
+        cornerRadiusDp = 25f,
+        cardStyle = ThemeCardStyle.ELEVATED,
+        shadowIntensity = 0.14f,
+        panelTransparency = 0.96f,
+        backgroundMode = ThemeBackgroundMode.PRESET_ILLUSTRATION,
+        presetIllustration = ThemeIllustrationId.CLOUD_PINK_BLUE
+    )
+
+    val YellowCloudBlue = UniverseThemeDefinition(
+        id = CLOUD_YELLOW_BLUE_ID,
+        name = "Yellow Cloud Blue",
+        description = "Latar putih awan dominan dengan sentuhan kuning lembut dan biru langit pastel yang cerah",
+        isBuiltIn = true,
+        isDark = false,
+        backgroundHex = 0xFFFEFEFC,
+        backgroundSecondaryHex = 0xFFEAF4FF,
+        primaryHex = 0xFF3A6EA5,
+        secondaryHex = 0xFFF0C95E,
+        accentHex = 0xFF72B0F2,
+        cardSurfaceHex = 0xFFFFFFFF,
+        textPrimaryHex = 0xFF1F2A3A,
+        borderHex = 0xFFD9E4F0,
+        fontFamily = ThemeFontFamily.PLUS_JAKARTA,
+        fontScale = 1.0f,
+        cornerRadiusDp = 25f,
+        cardStyle = ThemeCardStyle.ELEVATED,
+        shadowIntensity = 0.12f,
+        panelTransparency = 0.96f,
+        backgroundMode = ThemeBackgroundMode.PRESET_ILLUSTRATION,
+        presetIllustration = ThemeIllustrationId.CLOUD_YELLOW_BLUE
+    )
+
     val builtIns: List<UniverseThemeDefinition> = listOf(
         AquaDream,
+        CloudBlue,
+        BlushPink,
+        CloudPinkBlue,
+        YellowCloudBlue,
         MidnightGalaxy,
         VintageJournal,
         LavenderDream,

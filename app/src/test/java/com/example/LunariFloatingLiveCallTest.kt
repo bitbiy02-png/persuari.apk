@@ -281,8 +281,8 @@ class LunariFloatingLiveCallTest {
         assertEquals("audio/pcm;rate=16000", LunariLiveCallRepository.INPUT_AUDIO_MIME_TYPE)
         assertEquals("gemini-3.1-flash-live-preview", LunariLiveCallRepository.DEFAULT_LIVE_MODEL)
         assertEquals("gemini-2.5-flash-native-audio-preview-12-2025", LunariLiveCallRepository.FALLBACK_LIVE_MODEL_NAME)
-        assertEquals("Achird", LunariVoiceProfile.GEMINI_LIVE_VOICE_NAME)
-        assertTrue(LunariVoiceProfile.TTS_PITCH_MULTIPLIER < 1.0f)
+        assertEquals("Achernar", LunariVoiceProfile.GEMINI_LIVE_VOICE_NAME)
+        assertEquals(1.00f, LunariVoiceProfile.TTS_PITCH_MULTIPLIER, 0.001f)
 
         val repo = LunariLiveCallRepository()
         val unconsented = SharedPageContext(

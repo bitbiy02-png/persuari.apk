@@ -6,11 +6,17 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.widgets.WidgetSyncManager
 import java.io.File
 
 class LunariApplication : Application(), ImageLoaderFactory {
 
     private var cachedImageLoader: ImageLoader? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        WidgetSyncManager.refreshAllWidgetsAsync(this)
+    }
 
     override fun newImageLoader(): ImageLoader {
         return cachedImageLoader ?: ImageLoader.Builder(this)

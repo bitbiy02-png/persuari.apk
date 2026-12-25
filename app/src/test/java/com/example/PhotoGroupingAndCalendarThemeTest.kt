@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -254,6 +255,8 @@ class PhotoGroupingAndCalendarThemeTest {
         }
         composeTestRule.waitForIdle()
 
+        assertTrue(composeTestRule.onAllNodesWithTag("three_tier_rack_screen").fetchSemanticsNodes().isEmpty())
+        composeTestRule.onNodeWithTag("photo_orientation_filter_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("photo_archive_grouped_grid").assertIsDisplayed()
         composeTestRule.onNodeWithTag("photo_group_landscape_header").assertIsDisplayed()
         composeTestRule.onNodeWithTag("photo_grid_landscape_101").assertIsDisplayed()
@@ -264,19 +267,19 @@ class PhotoGroupingAndCalendarThemeTest {
             .performScrollToNode(hasTestTag("photo_grid_portrait_102"))
         composeTestRule.onNodeWithTag("photo_grid_portrait_102").assertIsDisplayed()
 
-        // Filter Landscape only
+        // Filter to Landscape only
         composeTestRule.onNodeWithTag("photo_filter_landscape").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("photo_grid_landscape_101").assertIsDisplayed()
         assertTrue(composeTestRule.onAllNodesWithTag("photo_grid_portrait_102").fetchSemanticsNodes().isEmpty())
 
-        // Filter Portrait only
+        // Filter to Portrait only
         composeTestRule.onNodeWithTag("photo_filter_portrait").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("photo_grid_portrait_102").assertIsDisplayed()
         assertTrue(composeTestRule.onAllNodesWithTag("photo_grid_landscape_101").fetchSemanticsNodes().isEmpty())
 
-        // Back to All
+        // Filter back to All
         composeTestRule.onNodeWithTag("photo_filter_all").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("photo_archive_grouped_grid")
@@ -285,6 +288,55 @@ class PhotoGroupingAndCalendarThemeTest {
         composeTestRule.onNodeWithTag("photo_archive_grouped_grid")
             .performScrollToNode(hasTestTag("photo_grid_portrait_102"))
         composeTestRule.onNodeWithTag("photo_grid_portrait_102").assertIsDisplayed()
+    }
+
+    @Test
+    fun `LibrarySectionScreen opens Flipbook experience for VIDEOS without 3D rack`() {
+        val sampleVideo = MediaItemEntity(
+            id = 202L,
+            type = MediaTypes.VIDEO,
+            title = "Rekaman Ombak",
+            description = "Video pantai",
+            filePath = ""
+        )
+        val uiState = UniverseUiState(videos = listOf(sampleVideo))
+
+        composeTestRule.setContent {
+            MyLittleUniverseTheme {
+                LibrarySectionScreen(
+                    section = LibrarySections.VIDEOS,
+                    state = uiState,
+                    onOpenJournalEditor = {},
+                    onOpenJournalDetail = {},
+                    onOpenPhotoUpload = {},
+                    onOpenVideoUpload = {},
+                    onOpenMediaDetail = {},
+                    onOpenWritingEditor = { _, _ -> },
+                    onOpenArticleReader = {},
+                    onOpenCollectionEditor = {},
+                    onOpenCollectionDetail = {},
+                    onOpenSketchbook = {},
+                    onDeleteSketch = {},
+                    onSaveTimelineEvent = { _, _, _, _, _, _ -> },
+                    onDeleteTimelineEvent = {},
+                    onSaveCuratedItem = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onToggleCuratedFavorite = {},
+                    onDeleteCuratedItem = {},
+                    onOpenBrowser = {},
+                    onToggleBookmarkFavorite = {},
+                    onDeleteBookmark = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertTrue(composeTestRule.onAllNodesWithTag("three_tier_rack_screen").fetchSemanticsNodes().isEmpty())
+        composeTestRule.onNodeWithTag("media_archive_flipbook").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("flipbook_pager").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stacked_video_slide_card").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Rekaman Ombak").onFirst().assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Tampilan Rak 3D").assertDoesNotExist()
     }
 
     @Test
@@ -315,8 +367,64 @@ class PhotoGroupingAndCalendarThemeTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("flipbook_landscape_vertical_deck").assertIsDisplayed()
         composeTestRule.onNodeWithTag("photo_landscape_card").assertIsDisplayed()
         composeTestRule.onAllNodesWithText("Garis Cakrawala").onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `MediaArchiveFlipbookExperience separates Portrait horizontal pager and Landscape vertical deck`() {
+        val portraitItem = MediaItemEntity(
+            id = 301L,
+            type = MediaTypes.PHOTO,
+            title = "Potret Senja",
+            description = "Foto portrait",
+            filePath = "",
+            orientation = PhotoOrientations.PORTRAIT
+        )
+        val landscapeItem = MediaItemEntity(
+            id = 302L,
+            type = MediaTypes.PHOTO,
+            title = "Lanskap Gunung",
+            description = "Foto landscape",
+            filePath = "",
+            orientation = PhotoOrientations.LANDSCAPE
+        )
+
+        composeTestRule.setContent {
+            MyLittleUniverseTheme {
+                MediaArchiveFlipbookExperience(
+                    items = listOf(portraitItem, landscapeItem),
+                    collections = emptyList(),
+                    archiveTitle = "Arsip Foto",
+                    initialMediaId = portraitItem.id,
+                    startInCoverMode = false,
+                    onToggleFavorite = {},
+                    onEditItem = {},
+                    onRequestDeleteItem = {},
+                    onAddNewMedia = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("flipbook_orientation_switcher").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("flipbook_pager").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Potret Senja").onFirst().assertIsDisplayed()
+        assertTrue(composeTestRule.onAllNodesWithTag("flipbook_landscape_vertical_deck").fetchSemanticsNodes().isEmpty())
+
+        composeTestRule.onNodeWithTag("flipbook_mode_landscape").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("flipbook_landscape_vertical_deck").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("flipbook_landscape_deck_list").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Lanskap Gunung").onFirst().assertIsDisplayed()
+        assertTrue(composeTestRule.onAllNodesWithTag("flipbook_pager").fetchSemanticsNodes().isEmpty())
+
+        composeTestRule.onNodeWithTag("flipbook_mode_portrait").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("flipbook_pager").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Potret Senja").onFirst().assertIsDisplayed()
     }
 
     @Test

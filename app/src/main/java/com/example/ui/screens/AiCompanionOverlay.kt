@@ -9,9 +9,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -30,6 +32,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -48,10 +52,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -63,9 +69,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
@@ -85,8 +93,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +115,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +125,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -123,8 +138,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.ai.AiAssistantUiState
@@ -132,10 +150,16 @@ import com.example.ai.AiChatMessage
 import com.example.ai.AiChatRole
 import com.example.ai.AiRequestPhase
 import com.example.ai.AiSpeechLanguage
+import com.example.ai.BubbleHorizontalEdge
 import com.example.ai.LunariAnimationState
+import com.example.ai.LunariBubblePositionStore
 import com.example.ai.PendingAiAction
+import com.example.ai.SharedPageContext
+import com.example.ui.components.BoundedAsyncImage
 import com.example.ui.components.LunariAquariumView
+import com.example.ui.components.LunariMarkdownText
 import com.example.ui.components.LunariMascotView
+import com.example.ui.components.rememberSafeImagePicker
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.InkCharcoal
 import com.example.ui.theme.InkError
@@ -144,7 +168,10 @@ import com.example.ui.theme.PaperCardSurface
 import com.example.ui.theme.Terracotta
 import com.example.ui.theme.TerracottaSoft
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // Cosmic Celestial Blue Palette (Reference Image 1 & 2)
@@ -179,6 +206,8 @@ fun AiCompanionFloatingOverlay(
     onTogglePopupExpanded: () -> Unit,
     onInputDraftChange: (String) -> Unit,
     onSendMessage: (String) -> Unit,
+    onAttachImage: (Uri) -> Unit = {},
+    onClearPendingImage: () -> Unit = {},
     onCancelGeneration: () -> Unit = {},
     onRetryLastPrompt: () -> Unit,
     onClearConversation: () -> Unit,
@@ -196,123 +225,519 @@ fun AiCompanionFloatingOverlay(
     onStartLiveCall: () -> Unit = {},
     onOpenVoiceSettings: () -> Unit = {},
     onMessageCopied: (String) -> Unit = {},
+    onHideBubble: () -> Unit = {},
+    onShowBubble: () -> Unit = {},
+    sharedPageContext: SharedPageContext? = null,
+    onToggleLunariView: () -> Unit = {},
+    onClearSharedPageContext: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var floatingTapArmed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var doubleTapMenuOpen by remember { mutableStateOf(false) }
+    var hiddenBubbleMenuOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(floatingTapArmed, state.isOpen) {
-        if (state.isOpen) {
-            floatingTapArmed = false
-        } else if (floatingTapArmed) {
-            delay(3600L)
-            floatingTapArmed = false
+    val bubbleCallPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onStartLiveCall()
+        } else {
+            onMicPermissionDenied()
+        }
+    }
+
+    val launchBubbleCall = {
+        doubleTapMenuOpen = false
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            onStartLiveCall()
+        } else {
+            bubbleCallPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(doubleTapMenuOpen, state.isOpen, state.isFloatingBubbleHidden) {
+        if (state.isOpen || state.isFloatingBubbleHidden) {
+            doubleTapMenuOpen = false
+        } else if (doubleTapMenuOpen) {
+            delay(5000L)
+            doubleTapMenuOpen = false
+        }
+    }
+
+    LaunchedEffect(hiddenBubbleMenuOpen, state.isOpen, state.isFloatingBubbleHidden) {
+        if (state.isOpen || !state.isFloatingBubbleHidden) {
+            hiddenBubbleMenuOpen = false
+        } else if (hiddenBubbleMenuOpen) {
+            delay(4500L)
+            hiddenBubbleMenuOpen = false
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Floating Companion (hidden when full popup is open)
+        // Discreet tiny mini bubble when Lunari is hidden so user can easily show/hide anytime
         AnimatedVisibility(
-            visible = !state.isOpen,
-            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = spring()),
-            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f),
+            visible = !state.isOpen && state.isFloatingBubbleHidden,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = spring()),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.8f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 14.dp, bottom = bottomInsetOffset)
+                .padding(end = 6.dp, bottom = bottomInsetOffset)
         ) {
-            if (state.isFloatingMinimized) {
-                Surface(
-                    onClick = onOpenAssistant,
-                    shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 12.dp, bottomEnd = 12.dp),
-                    color = CosmicSkyTop.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, MantaAccentBlue.copy(alpha = 0.50f)),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("ai_floating_restore_btn")
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = hiddenBubbleMenuOpen,
+                    enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.9f),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LunariMascotView(
-                            animationState = state.animationState,
-                            speechAmplitude = state.speechAmplitude,
-                            size = 34.dp,
-                            showAmbientHalo = false,
-                            enableLottieEffects = false
-                        )
-                        Text(
-                            text = stringResource(R.string.ai_companion_name),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AnimatedVisibility(
-                        visible = floatingTapArmed,
-                        enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.9f),
-                        exit = fadeOut(tween(160))
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             onClick = {
-                                floatingTapArmed = false
+                                hiddenBubbleMenuOpen = false
+                                onShowBubble()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = CosmicSkyTop.copy(alpha = 0.95f),
+                            border = BorderStroke(1.dp, MantaAccentBlue.copy(alpha = 0.55f)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_floating_show_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Visibility,
+                                    contentDescription = "Tampilkan Lunari",
+                                    tint = MantaAccentBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Tampilkan Lunari",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                hiddenBubbleMenuOpen = false
                                 onOpenAssistant()
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = CosmicSkyTop.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                            shadowElevation = 6.dp
+                            color = Color(0xE61F2937),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_floating_hidden_open_chat_chip")
                         ) {
                             Text(
-                                text = stringResource(R.string.ai_floating_tap_again_hint),
+                                text = "Buka Chat",
                                 color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
                     }
+                }
 
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { hiddenBubbleMenuOpen = !hiddenBubbleMenuOpen }
+                        .testTag("ai_floating_hidden_mini_bubble")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = CosmicSkyTop.copy(alpha = if (hiddenBubbleMenuOpen) 0.94f else 0.72f),
+                        border = BorderStroke(
+                            1.dp,
+                            MantaAccentBlue.copy(alpha = if (hiddenBubbleMenuOpen) 0.8f else 0.45f)
+                        ),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = "Opsi tampilkan Lunari",
+                                tint = if (hiddenBubbleMenuOpen) Color.White else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2D Draggable Floating Companion (hidden when Lunari View sheet is open OR user chose Sembunyikan)
+        if (!state.isOpen && !state.isFloatingBubbleHidden) {
+            val bubbleOuterSize = 80.dp
+            val edgeMargin = 12.dp
+            val topBarInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
+            val navBarInsetPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val viewportWidthPx = with(density) { maxWidth.toPx() }
+                val viewportHeightPx = with(density) { maxHeight.toPx() }
+                val bubblePx = with(density) { bubbleOuterSize.toPx() }
+                val marginPx = with(density) { edgeMargin.toPx() }
+                val bottomReservePx = navBarInsetPx + with(density) { bottomInsetOffset.toPx() }
+
+                val minX = marginPx
+                val maxX = maxOf(minX, viewportWidthPx - bubblePx - marginPx)
+                val minY = topBarInsetPx + marginPx
+                val maxY = maxOf(minY, viewportHeightPx - bubblePx - bottomReservePx)
+
+                val initialNorm = remember { LunariBubblePositionStore.load(context) }
+                val initialResolved = remember(minX, maxX, minY, maxY) {
+                    LunariBubblePositionStore.resolvePx(initialNorm, minX, maxX, minY, maxY)
+                }
+
+                val offsetX = remember { Animatable(initialResolved.first) }
+                val offsetY = remember { Animatable(initialResolved.second) }
+                var isDragging by remember { mutableStateOf(false) }
+                var normalizedState by remember { mutableStateOf(initialNorm) }
+
+                LaunchedEffect(minX, maxX, minY, maxY) {
+                    if (!isDragging) {
+                        val target = LunariBubblePositionStore.resolvePx(normalizedState, minX, maxX, minY, maxY)
+                        offsetX.snapTo(target.first)
+                        offsetY.snapTo(target.second)
+                    }
+                }
+
+                val dragScale by animateFloatAsState(
+                    targetValue = if (isDragging) 1.08f else 1f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                    label = "idle_bubble_drag_scale"
+                )
+
+                val isOnRightHalf = offsetX.value >= (minX + maxX) * 0.5f
+
+                if (state.isFloatingMinimized) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 14.dp, bottom = bottomInsetOffset)
+                    ) {
+                        Surface(
+                            onClick = onHideBubble,
+                            shape = CircleShape,
+                            color = CosmicSkyTop.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, MantaAccentBlue.copy(alpha = 0.45f)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(36.dp)
+                                .testTag("ai_floating_hide_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VisibilityOff,
+                                    contentDescription = "Sembunyikan Lunari",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenAssistant,
+                            shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 12.dp, bottomEnd = 12.dp),
+                            color = CosmicSkyTop.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, MantaAccentBlue.copy(alpha = 0.50f)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("ai_floating_restore_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                LunariMascotView(
+                                    animationState = state.animationState,
+                                    speechAmplitude = state.speechAmplitude,
+                                    size = 32.dp,
+                                    showAmbientHalo = false,
+                                    enableLottieEffects = false
+                                )
+                                Text(
+                                    text = stringResource(R.string.ai_companion_name),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Double-tap Quick Action Menu: EXACTLY 3 buttons (Sembunyikan, Call, On/Off Lunari View)
+                    val menuWidthDp = 192.dp
+                    val menuWidthPx = with(density) { menuWidthDp.toPx() }
+                    val estimatedMenuHeightPx = with(density) { 156.dp.toPx() }
+                    val menuX = if (isOnRightHalf) {
+                        (maxX + bubblePx - menuWidthPx).coerceAtLeast(minX)
+                    } else {
+                        minX
+                    }
+                    val showMenuAbove = offsetY.value > (minY + maxY) * 0.45f
+                    val rawMenuY = if (showMenuAbove) {
+                        offsetY.value - estimatedMenuHeightPx - with(density) { 8.dp.toPx() }
+                    } else {
+                        offsetY.value + bubblePx + with(density) { 8.dp.toPx() }
+                    }
+                    val menuY = rawMenuY.coerceIn(minY, maxOf(minY, maxY + bubblePx - estimatedMenuHeightPx))
+
+                    AnimatedVisibility(
+                        visible = doubleTapMenuOpen,
+                        enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.88f, animationSpec = spring()),
+                        exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.90f),
+                        modifier = Modifier.offset {
+                            IntOffset(menuX.roundToInt(), menuY.roundToInt())
+                        }
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = CosmicSkyTop.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .width(menuWidthDp)
+                                .testTag("ai_floating_double_tap_menu")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                // 1. Sembunyikan
+                                Surface(
+                                    onClick = {
+                                        doubleTapMenuOpen = false
+                                        onHideBubble()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.White.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("ai_floating_hide_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VisibilityOff,
+                                            contentDescription = "Sembunyikan",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Sembunyikan",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                // 2. Call (Voice Live Call)
+                                Surface(
+                                    onClick = launchBubbleCall,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF1F6E66).copy(alpha = 0.85f),
+                                    border = BorderStroke(0.8.dp, Color(0xFF8FFFE5).copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("ai_floating_call_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Call,
+                                            contentDescription = "Call Lunari",
+                                            tint = Color(0xFFA8FFEA),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Call Lunari",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // 3. On/Off Lunari View
+                                Surface(
+                                    onClick = {
+                                        onToggleLunariView()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (state.isLunariViewEnabled) {
+                                        MantaAccentBlue.copy(alpha = 0.28f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.10f)
+                                    },
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        if (state.isLunariViewEnabled) MantaAccentBlue.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.20f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("ai_floating_view_toggle_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (state.isLunariViewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = "Toggle Lunari View",
+                                            tint = if (state.isLunariViewEnabled) StatusMintGreen else Color.White.copy(alpha = 0.75f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (state.isLunariViewEnabled) "Lunari View: ON" else "Lunari View: OFF",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2D Draggable Floating Bubble Core
                     Box(
                         contentAlignment = Alignment.TopEnd,
-                        modifier = Modifier.padding(top = 4.dp, end = 2.dp)
+                        modifier = Modifier
+                            .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
+                            .size(bubbleOuterSize)
+                            .graphicsLayer {
+                                scaleX = dragScale
+                                scaleY = dragScale
+                            }
+                            .pointerInput(minX, maxX, minY, maxY) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        isDragging = true
+                                        doubleTapMenuOpen = false
+                                    },
+                                    onDragEnd = {
+                                        isDragging = false
+                                        val currentX = offsetX.value
+                                        val currentY = offsetY.value.coerceIn(minY, maxY)
+                                        val edge = LunariBubblePositionStore.computeSnappedEdge(currentX, minX, maxX)
+                                        val snapX = if (edge == BubbleHorizontalEdge.LEFT) minX else maxX
+                                        val norm = LunariBubblePositionStore.computeNormalized(
+                                            xPx = snapX,
+                                            yPx = currentY,
+                                            minX = minX,
+                                            maxX = maxX,
+                                            minY = minY,
+                                            maxY = maxY,
+                                            edge = edge
+                                        )
+                                        normalizedState = norm
+                                        LunariBubblePositionStore.save(context, norm)
+                                        scope.launch {
+                                            offsetY.snapTo(currentY)
+                                            offsetX.animateTo(
+                                                targetValue = snapX,
+                                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)
+                                            )
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        isDragging = false
+                                        val edge = LunariBubblePositionStore.computeSnappedEdge(offsetX.value, minX, maxX)
+                                        val snapX = if (edge == BubbleHorizontalEdge.LEFT) minX else maxX
+                                        scope.launch {
+                                            offsetX.animateTo(snapX, spring(dampingRatio = 0.75f, stiffness = 400f))
+                                        }
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val nx = (offsetX.value + dragAmount.x).coerceIn(minX, maxX)
+                                        val ny = (offsetY.value + dragAmount.y).coerceIn(minY, maxY)
+                                        scope.launch {
+                                            offsetX.snapTo(nx)
+                                            offsetY.snapTo(ny)
+                                        }
+                                    }
+                                )
+                            }
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .padding(top = 6.dp, end = 6.dp)
-                                .size(82.dp)
+                                .padding(top = 4.dp, end = 4.dp)
+                                .size(74.dp)
                                 .clip(CircleShape)
-                                .clickable {
-                                    if (floatingTapArmed) {
-                                        floatingTapArmed = false
-                                        onOpenAssistant()
-                                    } else {
-                                        floatingTapArmed = true
-                                        onFloatingMascotTap()
-                                    }
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            doubleTapMenuOpen = false
+                                            onFloatingMascotTap()
+                                            onOpenAssistant()
+                                        },
+                                        onDoubleTap = {
+                                            doubleTapMenuOpen = !doubleTapMenuOpen
+                                        }
+                                    )
                                 }
                                 .testTag("ai_floating_mascot_btn")
                         ) {
                             LunariAquariumView(
-                                animationState = if (floatingTapArmed) LunariAnimationState.HAPPY else state.animationState,
+                                animationState = if (doubleTapMenuOpen) LunariAnimationState.HAPPY else state.animationState,
                                 speechAmplitude = state.speechAmplitude,
-                                size = 82.dp,
-                                showSplashDrops = true
+                                size = 74.dp,
+                                showSplashDrops = false
                             )
                         }
 
-                        // Minimize floating mascot button into side pill
+                        // Collapse floating bubble into discreet side pill
                         Surface(
                             onClick = {
-                                floatingTapArmed = false
+                                doubleTapMenuOpen = false
                                 onToggleFloatingMinimized(true)
                             },
                             shape = CircleShape,
@@ -321,6 +746,7 @@ fun AiCompanionFloatingOverlay(
                             shadowElevation = 4.dp,
                             modifier = Modifier
                                 .size(26.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("ai_floating_collapse_btn")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -333,12 +759,16 @@ fun AiCompanionFloatingOverlay(
                             }
                         }
 
-                        if (state.isSpeaking || state.isThinking || state.isListening) {
-                            val dotColor = when {
-                                state.isListening -> StatusMintGreen
-                                state.isSpeaking -> MantaAccentBlue
-                                else -> Color(0xFFFFC857)
-                            }
+                        // Status dot: green when listening/Lunari View ON with page context, amber thinking, blue speaking
+                        val dotColor = when {
+                            state.isListening -> StatusMintGreen
+                            state.isSpeaking -> MantaAccentBlue
+                            state.isThinking -> Color(0xFFFFC857)
+                            state.isLunariViewEnabled && sharedPageContext?.isShareable == true -> StatusMintGreen
+                            !state.isLunariViewEnabled -> Color(0xFF94A3B8)
+                            else -> null
+                        }
+                        if (dotColor != null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
@@ -427,6 +857,8 @@ fun AiCompanionFloatingOverlay(
                                 onToggleExpand = onTogglePopupExpanded,
                                 onInputDraftChange = onInputDraftChange,
                                 onSendMessage = onSendMessage,
+                                onAttachImage = onAttachImage,
+                                onClearPendingImage = onClearPendingImage,
                                 onCancelGeneration = onCancelGeneration,
                                 onRetryLastPrompt = onRetryLastPrompt,
                                 onClearConversation = onClearConversation,
@@ -443,7 +875,10 @@ fun AiCompanionFloatingOverlay(
                                 onDismissMicError = onDismissMicError,
                                 onStartLiveCall = onStartLiveCall,
                                 onOpenVoiceSettings = onOpenVoiceSettings,
-                                onMessageCopied = onMessageCopied
+                                onMessageCopied = onMessageCopied,
+                                sharedPageContext = sharedPageContext,
+                                onToggleLunariView = onToggleLunariView,
+                                onClearSharedPageContext = onClearSharedPageContext
                             )
                         }
                     }
@@ -463,6 +898,8 @@ private fun AiAssistantPanelContent(
     onToggleExpand: () -> Unit,
     onInputDraftChange: (String) -> Unit,
     onSendMessage: (String) -> Unit,
+    onAttachImage: (Uri) -> Unit,
+    onClearPendingImage: () -> Unit,
     onCancelGeneration: () -> Unit,
     onRetryLastPrompt: () -> Unit,
     onClearConversation: () -> Unit,
@@ -479,7 +916,10 @@ private fun AiAssistantPanelContent(
     onDismissMicError: () -> Unit,
     onStartLiveCall: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
-    onMessageCopied: (String) -> Unit
+    onMessageCopied: (String) -> Unit,
+    sharedPageContext: SharedPageContext? = null,
+    onToggleLunariView: () -> Unit = {},
+    onClearSharedPageContext: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -487,6 +927,59 @@ private fun AiAssistantPanelContent(
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     val listState = rememberLazyListState()
     var showPermissionNotice by remember { mutableStateOf(false) }
+    var photoPickerError by remember { mutableStateOf<String?>(null) }
+    var zoomedImagePath by remember { mutableStateOf<String?>(null) }
+
+    val safePhotoPicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
+            photoPickerError = null
+            onAttachImage(uri)
+        },
+        onError = { err ->
+            photoPickerError = err
+        }
+    )
+
+    if (!zoomedImagePath.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { zoomedImagePath = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { zoomedImagePath = null }
+            ) {
+                BoundedAsyncImage(
+                    model = File(zoomedImagePath!!),
+                    contentDescription = "Pratinjau foto penuh",
+                    contentScale = ContentScale.Fit,
+                    preferRgb565 = false,
+                    maxDecodePx = 1440,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                )
+                IconButton(
+                    onClick = { zoomedImagePath = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Tutup pratinjau foto",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -594,45 +1087,109 @@ private fun AiAssistantPanelContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 2.dp),
+                    .padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Rest / Sleep quick toggle pill
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (state.isRestModeEnabled || state.animationState == LunariAnimationState.SLEEP) {
-                        Color(0xFF7B8CE8).copy(alpha = 0.38f)
-                    } else {
-                        Color.White.copy(alpha = 0.14f)
-                    },
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .testTag("ai_rest_mode_toggle")
-                        .clickable { onToggleRestMode() }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    IconButton(
+                        onClick = onMinimize,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("ai_overlay_back_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bedtime,
-                            contentDescription = stringResource(R.string.ai_rest_mode_desc),
-                            tint = Color(0xFFE3ECFF),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = if (state.isRestModeEnabled || state.animationState == LunariAnimationState.SLEEP) {
-                                "Bangunkan"
-                            } else {
-                                "Istirahat"
-                            },
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Rest / Sleep quick toggle pill
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (state.isRestModeEnabled || state.animationState == LunariAnimationState.SLEEP) {
+                            Color(0xFF7B8CE8).copy(alpha = 0.38f)
+                        } else {
+                            Color.White.copy(alpha = 0.14f)
+                        },
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("ai_rest_mode_toggle")
+                            .clickable { onToggleRestMode() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = stringResource(R.string.ai_rest_mode_desc),
+                                tint = Color(0xFFE3ECFF),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (state.isRestModeEnabled || state.animationState == LunariAnimationState.SLEEP) {
+                                    "Bangunkan"
+                                } else {
+                                    "Istirahat"
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    // Minimalist Lunari View ON/OFF pill (always visible at top)
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (state.isLunariViewEnabled) {
+                            MantaAccentBlue.copy(alpha = 0.28f)
+                        } else {
+                            Color.White.copy(alpha = 0.12f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.isLunariViewEnabled) MantaAccentBlue.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.24f)
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("ai_lunari_view_status_pill")
+                            .clickable { onToggleLunariView() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.isLunariViewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                contentDescription = "Status Lunari View",
+                                tint = if (state.isLunariViewEnabled) StatusMintGreen else Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (state.isLunariViewEnabled) "View ON" else "View OFF",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
 
@@ -939,6 +1496,52 @@ private fun AiAssistantPanelContent(
                                         }
                                     }
                                 }
+
+                                // Subtle minimalist active page context strip with Stop button when shared & enabled
+                                AnimatedVisibility(
+                                    visible = !isImeVisible && state.isLunariViewEnabled && sharedPageContext?.isShareable == true,
+                                    enter = fadeIn(tween(150)) + expandVertically(),
+                                    exit = fadeOut(tween(120)) + shrinkVertically()
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF0F2654).copy(alpha = 0.55f),
+                                        border = BorderStroke(0.8.dp, StatusMintGreen.copy(alpha = 0.45f)),
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(StatusMintGreen)
+                                            )
+                                            Text(
+                                                text = sharedPageContext?.title?.ifBlank { "Konteks halaman aktif" } ?: "",
+                                                color = Color(0xFFE6F4FF),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Hentikan Lunari View pada halaman ini",
+                                                tint = Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onClearSharedPageContext() }
+                                                    .padding(2.dp)
+                                                    .testTag("ai_lunari_view_stop_context_btn")
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             // Right Stage: Living Animated Lunari + Minimize Chevron Bubble (matching Reference Image 1)
@@ -1136,7 +1739,8 @@ private fun AiAssistantPanelContent(
                             onCopyClick = { textToCopy ->
                                 clipboardManager.setText(AnnotatedString(textToCopy))
                                 onMessageCopied(textToCopy)
-                            }
+                            },
+                            onImageClick = { path -> zoomedImagePath = path }
                         )
                     }
 
@@ -1158,11 +1762,13 @@ private fun AiAssistantPanelContent(
                         }
                     }
 
-                    if (state.errorMessage != null) {
+                    val displayError = state.errorMessage ?: photoPickerError
+                    if (displayError != null) {
                         item(key = "error_notice_card") {
                             AiErrorNoticeCard(
-                                message = state.errorMessage,
-                                canRetry = !state.lastFailedPrompt.isNullOrBlank(),
+                                message = displayError,
+                                canRetry = state.errorMessage != null &&
+                                    (!state.lastFailedPrompt.isNullOrBlank() || !state.lastFailedImagePath.isNullOrBlank()),
                                 onRetry = onRetryLastPrompt
                             )
                         }
@@ -1262,10 +1868,119 @@ private fun AiAssistantPanelContent(
                         }
                     }
 
+                    AnimatedVisibility(visible = state.isPreparingImage || !state.pendingImagePath.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.White.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, Color(0xFFBBD3FA)),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_pending_image_preview")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFE7F0FF),
+                                    modifier = Modifier.size(56.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (state.isPreparingImage) {
+                                            CircularProgressIndicator(
+                                                color = SendBtnStart,
+                                                strokeWidth = 2.2.dp,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        } else if (!state.pendingImagePath.isNullOrBlank()) {
+                                            BoundedAsyncImage(
+                                                model = File(state.pendingImagePath),
+                                                contentDescription = "Pratinjau foto siap dikirim",
+                                                contentScale = ContentScale.Crop,
+                                                maxDecodePx = 320,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.isPreparingImage) {
+                                            "Menyiapkan foto..."
+                                        } else {
+                                            "Foto terlampir • Siap ditanyakan"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AssistantInkNavy,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!state.isPreparingImage && !state.pendingImagePath.isNullOrBlank()) {
+                                        val quickPhotoPrompts = if (state.language == AiSpeechLanguage.ENGLISH) {
+                                            listOf("What does this photo mean?", "Read text in image")
+                                        } else {
+                                            listOf("Apa maksud foto ini?", "Baca teks di gambar")
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                                        ) {
+                                            quickPhotoPrompts.forEach { qPrompt ->
+                                                Surface(
+                                                    onClick = {
+                                                        if (!state.isThinking) {
+                                                            onSendMessage(qPrompt)
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = ListenPillBg,
+                                                    border = BorderStroke(1.dp, Color(0xFFBBD3FA)),
+                                                    modifier = Modifier.testTag("ai_quick_photo_prompt_chip")
+                                                ) {
+                                                    Text(
+                                                        text = qPrompt,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ListenPillInk,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = onClearPendingImage,
+                                    enabled = !state.isPreparingImage,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("ai_remove_pending_image_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Hapus lampiran foto",
+                                        tint = AssistantInkNavy
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Circular Frosted Mic Button
                         Surface(
@@ -1301,16 +2016,52 @@ private fun AiAssistantPanelContent(
                             }
                         }
 
+                        // Circular Frosted Photo Picker Button (Zero-Permission PickVisualMedia)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (!state.pendingImagePath.isNullOrBlank()) {
+                                SendBtnStart
+                            } else {
+                                Color(0xFFE7F0FF)
+                            },
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
+                            shadowElevation = 3.dp,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            IconButton(
+                                onClick = { safePhotoPicker.launchGallery() },
+                                enabled = !state.isThinking && !state.isPreparingImage,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("ai_attach_photo_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                                    contentDescription = "Kirim atau lampirkan foto",
+                                    tint = if (!state.pendingImagePath.isNullOrBlank()) {
+                                        Color.White
+                                    } else {
+                                        UserBubbleNavy
+                                    }
+                                )
+                            }
+                        }
+
                         // Rounded White Pill Chat Input
                         OutlinedTextField(
                             value = state.inputDraft,
                             onValueChange = onInputDraftChange,
                             placeholder = {
                                 Text(
-                                    text = if (state.language == AiSpeechLanguage.INDONESIAN) {
-                                        "Tanya Lunari atau beri ..."
-                                    } else {
-                                        "Ask Lunari anything..."
+                                    text = when {
+                                        !state.pendingImagePath.isNullOrBlank() && state.language == AiSpeechLanguage.INDONESIAN ->
+                                            "Tanya maksud foto ini..."
+                                        !state.pendingImagePath.isNullOrBlank() ->
+                                            "Ask about this photo..."
+                                        state.language == AiSpeechLanguage.INDONESIAN ->
+                                            "Tanya Lunari..."
+                                        else ->
+                                            "Ask Lunari..."
                                     },
                                     color = Color(0xFF7B8EAD),
                                     maxLines = 1,
@@ -1321,7 +2072,10 @@ private fun AiAssistantPanelContent(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(
                                 onSend = {
-                                    if (state.inputDraft.isNotBlank() && !state.isThinking) {
+                                    val canSubmit = (state.inputDraft.isNotBlank() || !state.pendingImagePath.isNullOrBlank()) &&
+                                        !state.isThinking &&
+                                        !state.isPreparingImage
+                                    if (canSubmit) {
                                         onSendMessage(state.inputDraft)
                                     }
                                 }
@@ -1360,7 +2114,8 @@ private fun AiAssistantPanelContent(
                                 )
                             }
                         } else {
-                            val canSend = state.inputDraft.isNotBlank()
+                            val canSend = (state.inputDraft.isNotBlank() || !state.pendingImagePath.isNullOrBlank()) &&
+                                !state.isPreparingImage
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -1559,7 +2314,8 @@ private fun AiMessageBubble(
     speechAmplitude: Float,
     isCurrentlySpeaking: Boolean,
     onSpeakClick: () -> Unit,
-    onCopyClick: (String) -> Unit
+    onCopyClick: (String) -> Unit,
+    onImageClick: (String) -> Unit = {}
 ) {
     var recentlyCopied by remember(message.id) { mutableStateOf(false) }
     LaunchedEffect(recentlyCopied) {
@@ -1598,13 +2354,44 @@ private fun AiMessageBubble(
                             }
                         )
                 ) {
-                    Text(
-                        text = message.text.ifBlank { "..." },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        lineHeight = 20.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(
+                            start = if (!message.imagePath.isNullOrBlank()) 10.dp else 16.dp,
+                            end = if (!message.imagePath.isNullOrBlank()) 10.dp else 16.dp,
+                            top = if (!message.imagePath.isNullOrBlank()) 10.dp else 12.dp,
+                            bottom = 12.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val attachedPath = message.imagePath
+                        if (!attachedPath.isNullOrBlank()) {
+                            BoundedAsyncImage(
+                                model = File(attachedPath),
+                                contentDescription = "Foto yang dikirim ke Lunari",
+                                contentScale = ContentScale.Crop,
+                                maxDecodePx = 720,
+                                preferRgb565 = false,
+                                loadingBackgroundColor = Color(0xFF284376),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 120.dp, max = 220.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onImageClick(attachedPath) }
+                                    .testTag("ai_message_image_${message.id}")
+                            )
+                        }
+                        if (message.text.isNotBlank()) {
+                            Text(
+                                text = message.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                lineHeight = 20.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = if (!attachedPath.isNullOrBlank()) 6.dp else 0.dp
+                                )
+                            )
+                        }
+                    }
                 }
 
                 // Signature splash marks at top-right of user bubble (matching Reference Image 1)
@@ -1697,11 +2484,13 @@ private fun AiMessageBubble(
                         }
                     }
 
-                    Text(
-                        text = message.text.ifBlank { "..." },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AssistantInkNavy,
-                        lineHeight = 21.sp
+                    LunariMarkdownText(
+                        text = message.text,
+                        isStreaming = message.isStreaming,
+                        textColor = AssistantInkNavy,
+                        baseFontSize = 14.5.sp,
+                        baseLineHeight = 22.sp,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
                     if (!message.isStreaming && message.text.isNotBlank()) {

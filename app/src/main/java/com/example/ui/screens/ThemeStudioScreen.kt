@@ -2,9 +2,6 @@ package com.example.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,9 +33,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.SafeImageProcessor
 import com.example.ui.components.UniverseBackdrop
+import com.example.ui.components.rememberSafeImagePicker
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 
 private enum class ThemeStudioTab {
@@ -72,7 +75,11 @@ private val quickColorSwatches: List<Color> = listOf(
     Color(0xFFB05336),
     Color(0xFFF4CE7D),
     Color(0xFFF2FBFF),
-    Color(0xFF241E1A)
+    Color(0xFF241E1A),
+    Color(0xFFB8CFF0),
+    Color(0xFF3A6EA5),
+    Color(0xFFE5A4BF),
+    Color(0xFFAD416E)
 )
 
 @Composable
@@ -87,7 +94,8 @@ fun ThemeStudioScreen(
     onDeleteCustomTheme: (String) -> Unit,
     onResetThemes: () -> Unit,
     onCopyCustomImage: suspend (Uri) -> String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onCopyCustomImageResult: (suspend (Uri) -> Result<String>)? = null
 ) {
     var activeTab by remember { mutableStateOf(ThemeStudioTab.GALLERY) }
     var editingTheme by remember {
@@ -287,6 +295,7 @@ fun ThemeStudioScreen(
                 CustomThemeEditorContent(
                     initialTheme = editingTheme,
                     onCopyCustomImage = onCopyCustomImage,
+                    onCopyCustomImageResult = onCopyCustomImageResult,
                     onSaveTheme = { saved, activate ->
                         onSaveCustomTheme(saved, activate)
                         activeTab = ThemeStudioTab.GALLERY
@@ -964,29 +973,60 @@ private fun CustomThemeEditorContent(
     onCopyCustomImage: suspend (Uri) -> String?,
     onSaveTheme: (UniverseThemeDefinition, Boolean) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCopyCustomImageResult: (suspend (Uri) -> Result<String>)? = null
 ) {
+    val context = LocalContext.current
     var draft by remember(initialTheme.id) { mutableStateOf(initialTheme) }
     var selectedTarget by remember { mutableStateOf(ThemeColorTarget.BG_PRIMARY) }
+    var isImportingImage by remember { mutableStateOf(false) }
+    var imageImportError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val uColors = LocalUniverseColors.current
     val previewTokens = remember(draft) { buildUniverseColorTokensFromTheme(draft) }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
+    val safeImagePicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
             scope.launch {
-                val copiedPath = runCatching { onCopyCustomImage(uri) }.getOrNull()
-                if (!copiedPath.isNullOrBlank()) {
+                isImportingImage = true
+                imageImportError = null
+                val result: Result<String> = if (onCopyCustomImageResult != null) {
+                    onCopyCustomImageResult(uri)
+                } else {
+                    val customPath = runCatching { onCopyCustomImage(uri) }.getOrNull()
+                    if (!customPath.isNullOrBlank() && File(customPath).let { it.exists() && it.length() > 0L }) {
+                        Result.success(customPath)
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            val dir = File(context.filesDir, "theme_backgrounds").apply {
+                                if (!exists()) mkdirs()
+                            }
+                            SafeImageProcessor.downsampleAndCompressUri(
+                                context = context,
+                                sourceUri = uri,
+                                destinationFile = File(dir, "theme_bg_${System.currentTimeMillis()}.jpg"),
+                                maxDimensionPx = 1280,
+                                jpegQuality = 84,
+                                preferRgb565 = true
+                            ).map { it.absolutePath }
+                        }
+                    }
+                }
+                result.onSuccess { copiedPath ->
                     draft = draft.copy(
                         backgroundMode = ThemeBackgroundMode.CUSTOM_IMAGE,
                         customImagePath = copiedPath
                     )
+                }.onFailure { err ->
+                    imageImportError = SafeImageProcessor.describeError(err)
                 }
+                isImportingImage = false
             }
+        },
+        onError = { errMsg ->
+            imageImportError = errMsg
         }
-    }
+    )
 
     val targetColor: Color = when (selectedTarget) {
         ThemeColorTarget.BG_PRIMARY -> draft.backgroundColor
@@ -1254,6 +1294,10 @@ private fun CustomThemeEditorContent(
                         ThemeIllustrationId.LAVENDER_MIST -> "Senja Lavender"
                         ThemeIllustrationId.OCEAN_GLASS -> "Ombak Kaca"
                         ThemeIllustrationId.FOREST_CANOPY -> "Hutan Pinus"
+                        ThemeIllustrationId.CLOUD_BLUE -> "Cloud Blue"
+                        ThemeIllustrationId.BLUSH_PINK -> "Blush Pink"
+                        ThemeIllustrationId.CLOUD_PINK_BLUE -> "Cloud Pink & Blue"
+                        ThemeIllustrationId.CLOUD_YELLOW_BLUE -> "Yellow Cloud Blue"
                     }
                     FilterChip(
                         selected = draft.presetIllustration == ill,
@@ -1263,23 +1307,56 @@ private fun CustomThemeEditorContent(
                 }
             }
         } else if (draft.backgroundMode == ThemeBackgroundMode.CUSTOM_IMAGE) {
-            OutlinedButton(
-                onClick = {
-                    imagePicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Outlined.Image, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (draft.customImagePath.isBlank()) "Pilih Gambar dari Galeri"
-                    else "Ganti Gambar Latar Terpilih"
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!imageImportError.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = uColors.error.copy(alpha = 0.14f),
+                        border = BorderStroke(0.9.dp, uColors.error.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = imageImportError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = uColors.error,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { safeImagePicker.launchGallery() },
+                        enabled = !isImportingImage,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.Image, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                isImportingImage -> "Memproses..."
+                                draft.customImagePath.isBlank() -> "Pilih dari Galeri"
+                                else -> "Ganti Gambar Latar"
+                            }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { safeImagePicker.launchFiles() },
+                        enabled = !isImportingImage,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.FolderOpen, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Berkas")
+                    }
+                }
             }
         }
 

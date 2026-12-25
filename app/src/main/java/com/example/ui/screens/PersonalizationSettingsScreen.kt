@@ -46,7 +46,10 @@ fun PersonalizationSettingsScreen(
     onOpenBackup: () -> Unit,
     onOpenThemeStudio: () -> Unit = {},
     onOpenLunariStudio: () -> Unit = {},
-    onBack: () -> Unit
+    onOpenWidgetsHub: () -> Unit = {},
+    onBack: () -> Unit,
+    activeThemeId: String = LocalUniverseActiveTheme.current.id,
+    onSelectAppTheme: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val uColors = LocalUniverseColors.current
@@ -163,6 +166,101 @@ fun PersonalizationSettingsScreen(
                                         color = uColors.inkSecondary
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // 0. Pilihan Cepat Tema Aplikasi (Default Biru Lama, Cloud Blue, Blush Pink, Cloud Pink & Blue)
+                PersonalizationSectionHeader(
+                    title = "Tema Warna Aplikasi",
+                    subtitle = "Terapkan tema ke seluruh menu aplikasi, atau gunakan biru default"
+                )
+                val quickThemes = listOf(
+                    Triple(DefaultThemes.AquaDream, "Biru Default", listOf(Color(0xFF0E4B63), Color(0xFF63D7F5))),
+                    Triple(DefaultThemes.CloudBlue, "Cloud Blue", listOf(Color(0xFFB8CFF0), Color(0xFFFFFFFF))),
+                    Triple(DefaultThemes.BlushPink, "Blush Pink", listOf(Color(0xFFE5A4BF), Color(0xFFF8F4EE))),
+                    Triple(DefaultThemes.CloudPinkBlue, "Pink & Blue", listOf(Color(0xFFF3BBD6), Color(0xFFF5F4FB), Color(0xFF9BC8FA))),
+                    Triple(DefaultThemes.YellowCloudBlue, "Yellow Cloud Blue", listOf(Color(0xFFFFEE9E), Color(0xFFFFFFFF), Color(0xFFB5DAFF)))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_quick_theme_row"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    quickThemes.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowItems.forEach { (themeDef, shortLabel, swatchColors) ->
+                                val selected = activeThemeId == themeDef.id
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("quick_theme_${themeDef.id}")
+                                        .clickable { onSelectAppTheme(themeDef.id) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (selected) uColors.primarySoft else uColors.cardSurface,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) uColors.primary else uColors.hairlineBorder
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(42.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    Brush.horizontalGradient(swatchColors)
+                                                )
+                                                .border(
+                                                    width = 0.8.dp,
+                                                    color = themeDef.borderColor,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = themeDef.primaryColor
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Check,
+                                                        contentDescription = "Tema aktif",
+                                                        tint = Color.White,
+                                                        modifier = Modifier
+                                                            .padding(4.dp)
+                                                            .size(14.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = shortLabel,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 12.sp
+                                            ),
+                                            color = uColors.inkPrimary,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -430,7 +528,7 @@ fun PersonalizationSettingsScreen(
                         SettingsShortcutRow(
                             icon = Icons.Outlined.Palette,
                             title = "Theme Studio (Tema & Mesin Visual)",
-                            subtitle = "Pilih 6 tema bawaan, buat tema kustom & latar",
+                            subtitle = "Pilih 9 tema bawaan, buat tema kustom & latar",
                             modifier = Modifier.testTag("open_theme_studio_row"),
                             onClick = onOpenThemeStudio
                         )
@@ -445,6 +543,18 @@ fun PersonalizationSettingsScreen(
                             subtitle = "Kostum, topi, ornamen & dekorasi akuarium Lunari",
                             modifier = Modifier.testTag("open_lunari_studio_row"),
                             onClick = onOpenLunariStudio
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = uColors.hairlineBorder
+                        )
+                        SettingsShortcutRow(
+                            icon = Icons.Outlined.Widgets,
+                            title = "Persuari Widgets (Layar Utama)",
+                            subtitle = "Kalender, To-Do, Galeri, Jurnal, Lunari & Insight Harian",
+                            modifier = Modifier.testTag("open_widgets_hub_row"),
+                            onClick = onOpenWidgetsHub
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),

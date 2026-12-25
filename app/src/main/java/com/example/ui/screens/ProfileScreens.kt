@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.CuratedKinds
+import com.example.data.local.MediaItemEntity
 import com.example.data.local.MediaTypes
 import com.example.data.local.UserProfileEntity
 import com.example.data.storage.BackupSummary
@@ -159,7 +161,21 @@ fun ProfileScreen(
     onOpenVoiceSettings: () -> Unit = {},
     onOpenPersonalization: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
-    onOpenLunariStudio: () -> Unit = {}
+    onOpenLunariStudio: () -> Unit = {},
+    onOpenLunariChess: () -> Unit = {},
+    onOpenWidgetsHub: () -> Unit = {},
+    onOpenMoviesCatalog: () -> Unit = { onOpenLibrarySection(LibrarySections.FILMS) },
+    onOpenMovieDetail: (Long) -> Unit = { onOpenLibrarySection(LibrarySections.FILMS) },
+    onOpenMovieDiary: () -> Unit = { onOpenLibrarySection(LibrarySections.FILMS) },
+    onOpenCollectionsHub: () -> Unit = { onOpenLibrarySection(LibrarySections.COLLECTIONS) },
+    currentPlayingTrackId: Long? = null,
+    isMusicPlaying: Boolean = false,
+    currentPlayingTitle: String = "",
+    currentPlayingArtist: String = "",
+    currentPlayingCoverPath: String = "",
+    onToggleProfileMusic: ((MediaItemEntity) -> Unit)? = null,
+    isLunariBubbleHidden: Boolean = false,
+    onToggleLunariBubbleHidden: () -> Unit = {}
 ) {
     val palette = rememberProfilePalette()
     val uColors = LocalUniverseColors.current
@@ -174,7 +190,7 @@ fun ProfileScreen(
     val books = remember(state.curatedItems) {
         state.curatedItems.filter { it.kind == CuratedKinds.BOOK }
     }
-    val totalPostsCount = state.journals.size + state.photos.size + state.videos.size + state.sketches.size
+    val totalPostsCount = state.journals.size + state.photos.size + state.videos.size
     val writingsAndBooksCount = state.articles.size + state.notes.size + books.size
     val totalCollectionsCount = state.collections.size + favoriteFilms.size
     val totalArchiveCount = totalPostsCount + writingsAndBooksCount + state.collections.size
@@ -182,6 +198,17 @@ fun ProfileScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showMenuSheet by remember { mutableStateOf(false) }
+    var showActivityDialog by remember { mutableStateOf(false) }
+    val todayEventCount = remember(state.calendarEvents) {
+        val cal = java.util.Calendar.getInstance()
+        val y = cal.get(java.util.Calendar.YEAR)
+        val d = cal.get(java.util.Calendar.DAY_OF_YEAR)
+        state.calendarEvents.count { ev ->
+            val evCal = java.util.Calendar.getInstance().apply { timeInMillis = ev.dateMillis }
+            evCal.get(java.util.Calendar.YEAR) == y && evCal.get(java.util.Calendar.DAY_OF_YEAR) == d
+        }
+    }
+    val notificationCount = activeTodoCount + todayEventCount
 
     val primaryBookmarkUrl = state.webBookmarks.firstOrNull()?.url?.takeIf { it.isNotBlank() }
     val linkDisplayText = primaryBookmarkUrl ?: "mylittleuniverse.local/pustaka"
@@ -189,7 +216,6 @@ fun ProfileScreen(
     val highlights = remember(
         state.journals,
         favoritePhotos,
-        state.sketches,
         favoriteFilms,
         books,
         state.collections
@@ -208,13 +234,6 @@ fun ProfileScreen(
                 fallbackIcon = Icons.Outlined.PhotoLibrary,
                 accentColor = Color(0xFF6B4C62),
                 onClick = { onOpenLibrarySection(LibrarySections.PHOTOS) }
-            ),
-            ProfileHighlightItem(
-                label = "Sketsa",
-                imagePath = state.sketches.firstOrNull()?.imagePath.orEmpty(),
-                fallbackIcon = Icons.Outlined.Brush,
-                accentColor = Color(0xFF4F6B5D),
-                onClick = { onOpenLibrarySection(LibrarySections.SKETCHBOOK) }
             ),
             ProfileHighlightItem(
                 label = "Film",
@@ -246,7 +265,6 @@ fun ProfileScreen(
         state.photos,
         state.videos,
         state.journals,
-        state.sketches,
         state.articles,
         state.notes,
         favoriteFilms,
@@ -256,7 +274,7 @@ fun ProfileScreen(
     ) {
         when (selectedTab) {
             0 -> {
-                // Mixed Instagram-style grid (Photos + Quote Journal Cards + Sketches + Videos)
+                // Mixed Instagram-style grid (Photos + Quote Journal Cards + Videos)
                 val mediaTiles = (state.photos + state.videos).sortedByDescending { it.createdAt }.map { m ->
                     val path = if (m.type == MediaTypes.VIDEO && m.thumbnailPath.isNotBlank()) m.thumbnailPath else m.filePath
                     ArchiveGridTile.VisualMedia(
@@ -275,27 +293,22 @@ fun ProfileScreen(
                         meta = formatShortDate(j.dateMillis),
                         authorHandle = profile.handle,
                         tagLabel = j.mood.ifBlank { "Jurnal" },
-                        gradient = if (idx % 2 == 0) listOf(Color(0xFF282C35), Color(0xFF14171D))
-                        else listOf(Color(0xFF2D2532), Color(0xFF15141B)),
+                        gradient = if (uColors.isDark) {
+                            if (idx % 2 == 0) listOf(Color(0xFF282C35), Color(0xFF14171D))
+                            else listOf(Color(0xFF2D2532), Color(0xFF15141B))
+                        } else {
+                            if (idx % 2 == 0) listOf(uColors.cardSurfaceSolid, uColors.primarySoft)
+                            else listOf(uColors.sandSurface, uColors.backgroundSecondary)
+                        },
                         onClick = { onOpenJournalDetail(j.id) }
                     )
                 }
-                val sketchTiles = state.sketches.map { sk ->
-                    ArchiveGridTile.VisualMedia(
-                        id = sk.id + 100_000L,
-                        title = sk.title,
-                        path = sk.imagePath,
-                        isVideo = false,
-                        onClick = { onOpenLibrarySection(LibrarySections.SKETCHBOOK) }
-                    )
-                }
-                // Interleave visually like Instagram feed (media, quote card, media...)
+                // Interleave visually (media, quote card, media...)
                 val result = mutableListOf<ArchiveGridTile>()
-                val maxLen = maxOf(mediaTiles.size, journalTiles.size, sketchTiles.size)
+                val maxLen = maxOf(mediaTiles.size, journalTiles.size)
                 for (i in 0 until maxLen) {
                     if (i < mediaTiles.size) result.add(mediaTiles[i])
                     if (i < journalTiles.size) result.add(journalTiles[i])
-                    if (i < sketchTiles.size) result.add(sketchTiles[i])
                 }
                 result
             }
@@ -308,7 +321,8 @@ fun ProfileScreen(
                         subtitle = film.creatorOrSubtitle.ifBlank { "Film Favorit" },
                         imagePath = film.imagePath,
                         icon = Icons.Outlined.Movie,
-                        gradient = listOf(Color(0xFF3E312B), Color(0xFF1B1614)),
+                        gradient = if (uColors.isDark) listOf(Color(0xFF3E312B), Color(0xFF1B1614))
+                        else listOf(uColors.primary.copy(alpha = 0.72f), uColors.inkPrimary.copy(alpha = 0.88f)),
                         onClick = { onOpenLibrarySection(LibrarySections.FILMS) }
                     )
                 }
@@ -334,8 +348,13 @@ fun ProfileScreen(
                         meta = formatShortDate(w.updatedAt),
                         authorHandle = profile.handle,
                         tagLabel = w.category.ifBlank { w.type },
-                        gradient = if (idx % 2 == 0) listOf(Color(0xFF233242), Color(0xFF121821))
-                        else listOf(Color(0xFF332929), Color(0xFF181416)),
+                        gradient = if (uColors.isDark) {
+                            if (idx % 2 == 0) listOf(Color(0xFF233242), Color(0xFF121821))
+                            else listOf(Color(0xFF332929), Color(0xFF181416))
+                        } else {
+                            if (idx % 2 == 0) listOf(uColors.cardSurfaceSolid, uColors.primarySoft)
+                            else listOf(uColors.sandSurface, uColors.backgroundSecondary)
+                        },
                         onClick = { onOpenArticleReader(w.id) }
                     )
                 }
@@ -347,7 +366,8 @@ fun ProfileScreen(
                         meta = formatShortDate(j.dateMillis),
                         authorHandle = profile.handle,
                         tagLabel = j.mood.ifBlank { "Jurnal" },
-                        gradient = listOf(Color(0xFF2A2D36), Color(0xFF16181D)),
+                        gradient = if (uColors.isDark) listOf(Color(0xFF2A2D36), Color(0xFF16181D))
+                        else listOf(uColors.cardSurfaceSolid, uColors.primarySoft),
                         onClick = { onOpenJournalDetail(j.id) }
                     )
                 }
@@ -362,7 +382,8 @@ fun ProfileScreen(
                         subtitle = col.description.ifBlank { "Koleksi Pribadi" },
                         imagePath = col.coverImagePath,
                         icon = Icons.Outlined.CollectionsBookmark,
-                        gradient = listOf(Color(0xFF2E3D4B), Color(0xFF151C24)),
+                        gradient = if (uColors.isDark) listOf(Color(0xFF2E3D4B), Color(0xFF151C24))
+                        else listOf(uColors.secondary.copy(alpha = 0.78f), uColors.primary.copy(alpha = 0.88f)),
                         onClick = { onOpenCollectionDetail(col.id) }
                     )
                 }
@@ -373,7 +394,8 @@ fun ProfileScreen(
                         subtitle = b.creatorOrSubtitle.ifBlank { "Buku" },
                         imagePath = b.imagePath,
                         icon = Icons.Outlined.MenuBook,
-                        gradient = listOf(Color(0xFF3A483E), Color(0xFF171E19)),
+                        gradient = if (uColors.isDark) listOf(Color(0xFF3A483E), Color(0xFF171E19))
+                        else listOf(uColors.primary.copy(alpha = 0.78f), uColors.inkPrimary.copy(alpha = 0.88f)),
                         onClick = { onOpenLibrarySection(LibrarySections.BOOKS) }
                     )
                 }
@@ -393,6 +415,7 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -403,9 +426,24 @@ fun ProfileScreen(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
                 ProfileMenuSheetItem(
+                    icon = Icons.Outlined.Notifications,
+                    label = "Aktivitas & Notifikasi Hari Ini",
+                    subtitle = if (notificationCount > 0) {
+                        "$activeTodoCount tugas aktif • $todayEventCount agenda hari ini"
+                    } else {
+                        "Semua agenda hari ini sudah selesai"
+                    },
+                    palette = palette,
+                    modifier = Modifier.testTag("profile_notifications_menu_item"),
+                    onClick = {
+                        showMenuSheet = false
+                        showActivityDialog = true
+                    }
+                )
+                ProfileMenuSheetItem(
                     icon = Icons.Outlined.Palette,
                     label = "Theme Studio",
-                    subtitle = "Pilih 6 tema atau buat tema kustom dengan editor warna",
+                    subtitle = "Pilih tema atau buat tema kustom dengan editor warna",
                     palette = palette,
                     modifier = Modifier.testTag("profile_theme_studio_menu_item"),
                     onClick = {
@@ -422,6 +460,50 @@ fun ProfileScreen(
                     onClick = {
                         showMenuSheet = false
                         onOpenLunariStudio()
+                    }
+                )
+                ProfileMenuSheetItem(
+                    icon = Icons.Outlined.Extension,
+                    label = "Lunari Chess Arena",
+                    subtitle = "Tantang Lunari dalam permainan catur 4 tingkat",
+                    palette = palette,
+                    modifier = Modifier.testTag("profile_lunari_chess_menu_item"),
+                    onClick = {
+                        showMenuSheet = false
+                        onOpenLunariChess()
+                    }
+                )
+                ProfileMenuSheetItem(
+                    icon = if (isLunariBubbleHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                    label = if (isLunariBubbleHidden) "Tampilkan Gelembung Lunari" else "Sembunyikan Gelembung Lunari",
+                    subtitle = if (isLunariBubbleHidden) "Gelembung sedang disembunyikan • ketuk untuk memunculkan" else "Sembunyikan agar tidak mengganggu tombol lain",
+                    palette = palette,
+                    modifier = Modifier.testTag("profile_toggle_lunari_bubble_item"),
+                    onClick = {
+                        showMenuSheet = false
+                        onToggleLunariBubbleHidden()
+                    }
+                )
+                ProfileMenuSheetItem(
+                    icon = Icons.Outlined.Widgets,
+                    label = "Persuari Widgets",
+                    subtitle = "Kalender, To-Do, Galeri, Jurnal & Lunari di layar utama",
+                    palette = palette,
+                    modifier = Modifier.testTag("profile_widgets_hub_menu_item"),
+                    onClick = {
+                        showMenuSheet = false
+                        onOpenWidgetsHub()
+                    }
+                )
+                ProfileMenuSheetItem(
+                    icon = Icons.Outlined.Movie,
+                    label = "Film & Movie Diary",
+                    subtitle = "${state.personalMovies.size} film • ${state.movieDiaryEntries.size} catatan diary",
+                    palette = palette,
+                    modifier = Modifier.testTag("profile_movies_menu_item"),
+                    onClick = {
+                        showMenuSheet = false
+                        onOpenMoviesCatalog()
                     }
                 )
                 ProfileMenuSheetItem(
@@ -510,618 +592,80 @@ fun ProfileScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.bg)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .testTag("profile_screen"),
-            contentPadding = PaddingValues(bottom = 28.dp)
-        ) {
-            // 1. Instagram-style Top Action Bar (+ on left, @ badge + Settings + menu on right)
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+    if (showActivityDialog) {
+        AlertDialog(
+            onDismissRequest = { showActivityDialog = false },
+            containerColor = uColors.cardSurfaceSolid,
+            titleContentColor = uColors.inkPrimary,
+            textContentColor = uColors.inkSecondary,
+            title = {
+                Text("Aktivitas Semesta Hari Ini", style = MaterialTheme.typography.titleLarge)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Halo, ${profile.displayName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = uColors.primary
+                    )
+                    Text(
+                        text = "“${state.dailyReflection}”",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                        color = uColors.inkPrimary
+                    )
+                    HorizontalDivider(color = uColors.hairlineBorder)
+                    Text(
+                        text = "• $activeTodoCount tugas menunggu diselesaikan\n• $todayEventCount agenda dijadwalkan hari ini\n• $totalArchiveCount arsip lokal tersimpan aman",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = uColors.inkSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showActivityDialog = false
+                        onOpenProductivity()
+                    },
+                    modifier = Modifier.testTag("profile_notifications_open_schedule_button")
                 ) {
-                    IconButton(
-                        onClick = onOpenCreate,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = "Buat arsip baru",
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable { onOpenLibrarySection(LibrarySections.FUTURE_SELF) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AlternateEmail,
-                                contentDescription = "Surat masa depan & catatan",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(23.dp)
-                            )
-                            val badgeCount = (activeTodoCount + state.journals.size.coerceAtMost(9)).coerceAtLeast(1)
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 6.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.redBadge)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (badgeCount > 9) "9+" else badgeCount.toString(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onOpenPersonalization,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("profile_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Pengaturan & Personalisasi Tampilan",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(23.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { showMenuSheet = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("profile_menu_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Menu,
-                                contentDescription = "Menu profil",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(25.dp)
-                            )
-                        }
-                    }
+                    Text("Buka Jadwal", color = uColors.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showActivityDialog = false }) {
+                    Text("Tutup", color = uColors.inkMuted)
                 }
             }
-
-            // 2. Avatar with floating speech/note bubble + Handle + 3-Column Stats
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        // Left Avatar + Floating Note Bubble + '+' Badge
-                        Box(
-                            modifier = Modifier
-                                .width(92.dp)
-                                .height(98.dp),
-                            contentAlignment = Alignment.BottomCenter
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(78.dp)
-                                    .clip(CircleShape)
-                                    .border(1.5.dp, palette.border, CircleShape)
-                                    .clickable(onClick = onEditProfile)
-                            ) {
-                                LocalFileImage(
-                                    path = profile.avatarPath,
-                                    contentDescription = profile.displayName,
-                                    fallbackDrawableRes = R.drawable.img_avatar_default,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-
-                            // Floating note pill overlapping top-left like Instagram Notes
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .widthIn(max = 92.dp)
-                                    .clickable { onEditProfile() },
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.floatingBubble,
-                                border = BorderStroke(0.8.dp, palette.border)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = palette.textPrimary,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Text(
-                                        text = profile.quote.ifBlank { "Catatan" },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = palette.textPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // Bottom-right '+' edit avatar badge
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 6.dp, bottom = 2.dp)
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.avatarPlusBg)
-                                    .border(2.dp, palette.bg, CircleShape)
-                                    .clickable(onClick = onEditProfile),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = "Ubah foto profil",
-                                    tint = palette.avatarPlusTint,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-
-                        // Right Handle + Display Name + 3 Stats
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .clickable(onClick = onEditProfile),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = profile.handle.ifBlank { "penjelajah" },
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp
-                                    ),
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = profile.displayName,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (profile.intellectualFocus.isNotBlank()) {
-                                    Text(
-                                        text = "  ${profile.intellectualFocus.split(" ").take(2).joinToString(" ")}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.height(4.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                ProfileStatCell(
-                                    label = "arsip",
-                                    value = totalPostsCount.toString(),
-                                    palette = palette,
-                                    onClick = { onOpenLibrarySection(LibrarySections.TIMELINE) }
-                                )
-                                ProfileStatCell(
-                                    label = "bacaan",
-                                    value = writingsAndBooksCount.toString(),
-                                    palette = palette,
-                                    onClick = { onOpenLibrarySection(LibrarySections.ARTICLES) }
-                                )
-                                ProfileStatCell(
-                                    label = "koleksi",
-                                    value = totalCollectionsCount.toString(),
-                                    palette = palette,
-                                    onClick = { onOpenLibrarySection(LibrarySections.COLLECTIONS) }
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    // 3. Bio, Quote, @Mention & Link
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (profile.quote.isNotBlank()) {
-                            Text(
-                                text = "“${profile.quote}”",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textPrimary
-                            )
-                        }
-                        if (profile.bio.isNotBlank()) {
-                            Text(
-                                text = profile.bio,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textPrimary
-                            )
-                        }
-                        Text(
-                            text = "@${profile.handle} • ${profile.interests.ifBlank { "Literasi & Refleksi" }}",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = palette.linkAccent,
-                            modifier = Modifier.clickable { onOpenLibrarySection(LibrarySections.JOURNEY) }
-                        )
-
-                        // Link row
-                        Row(
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .clickable {
-                                    if (primaryBookmarkUrl != null) onOpenBrowser(primaryBookmarkUrl)
-                                    else onOpenLibrary()
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Link,
-                                contentDescription = "Tautan pustaka",
-                                tint = palette.linkAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = linkDisplayText,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = palette.linkAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // 4. "Dasbor semestamu" Card + quick Personalization chip
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenLibrarySection(LibrarySections.TIMELINE) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.surface,
-                        border = BorderStroke(0.6.dp, palette.border)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "Dasbor semestamu",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = palette.textPrimary
-                                )
-                                Text(
-                                    text = "$totalArchiveCount arsip tersimpan lokal • ${state.todoTasks.count { it.isCompleted }} tugas selesai.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.textSecondary
-                                )
-                            }
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(onClick = onOpenPersonalization)
-                                    .testTag("profile_theme_quick_chip"),
-                                shape = RoundedCornerShape(50),
-                                color = palette.buttonSurface,
-                                border = BorderStroke(0.6.dp, palette.border)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (uColors.isDark) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
-                                        contentDescription = "Personalisasi tema",
-                                        tint = palette.linkAccent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (uColors.isDark) "Gelap" else "Terang",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = palette.textPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // 5. Action Buttons Row: [Sunting profil] [Cadangan ZIP] [Personalisasi]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onEditProfile,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.buttonSurface,
-                                contentColor = palette.textPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .testTag("edit_profile_button")
-                        ) {
-                            Text(
-                                text = "Sunting profil",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Button(
-                            onClick = onOpenBackup,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.buttonSurface,
-                                contentColor = palette.textPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .testTag("profile_backup_button")
-                        ) {
-                            Text(
-                                text = "Cadangan ZIP",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.buttonSurface)
-                                .clickable(onClick = onOpenPersonalization)
-                                .testTag("profile_personalization_icon_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Palette,
-                                contentDescription = "Personalisasi Tampilan",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
-
-            // 6. Story Highlights Circular Row
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(highlights, key = { it.label }) { item ->
-                        Column(
-                            modifier = Modifier
-                                .width(68.dp)
-                                .clickable(onClick = item.onClick),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .border(1.5.dp, palette.ringBorder, CircleShape)
-                                    .padding(3.dp)
-                                    .clip(CircleShape)
-                                    .background(item.accentColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val hasHighlightImage = remember(item.imagePath) {
-                                    item.imagePath.isNotBlank() && File(item.imagePath).exists()
-                                }
-                                if (hasHighlightImage) {
-                                    LocalFileImage(
-                                        path = item.imagePath,
-                                        contentDescription = item.label,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = item.fallbackIcon,
-                                        contentDescription = item.label,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-
-            // 7. 4-Icon Archive Tab Bar (Grid, Media/Film, Writings/Reposts, Collections/Books)
-            item {
-                val tabs = listOf(
-                    Triple(0, Icons.Filled.GridOn, "Semua Arsip"),
-                    Triple(1, Icons.Outlined.Movie, "Media & Film"),
-                    Triple(2, Icons.Outlined.Repeat, "Tulisan & Kutipan"),
-                    Triple(3, Icons.Outlined.AccountBox, "Koleksi & Buku")
-                )
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        tabs.forEach { (idx, icon, desc) ->
-                            val isSelected = selectedTab == idx
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clickable { selectedTab = idx },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Spacer(Modifier.height(2.dp))
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = desc,
-                                    tint = if (isSelected) palette.textPrimary else palette.textSecondary,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.55f)
-                                        .height(2.dp)
-                                        .background(if (isSelected) palette.textPrimary else Color.Transparent)
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(thickness = 0.5.dp, color = palette.border)
-                    Spacer(Modifier.height(2.dp))
-                }
-            }
-
-            // 8. 3-Column Instagram Archive Grid
-            if (tabTiles.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PhotoCamera,
-                            contentDescription = null,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = "Belum ada arsip di tab ini",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = "Simpan foto, jurnal, sketsa, atau koleksi pribadimu untuk memenuhi kisi arsip.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = onOpenCreate,
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.buttonSurface,
-                                contentColor = palette.textPrimary
-                            )
-                        ) {
-                            Text("Buat Arsip Baru")
-                        }
-                    }
-                }
-            } else {
-                items(
-                    items = tabTileRows,
-                    key = { row -> row.joinToString("|") { it.key } },
-                    contentType = { "archive_row" }
-                ) { rowItems ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        rowItems.forEach { tile ->
-                            ArchiveGridCell(
-                                tile = tile,
-                                palette = palette,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(0.76f)
-                            )
-                        }
-                        repeat(3 - rowItems.size) {
-                            Spacer(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(0.76f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        )
     }
+
+    com.example.ui.collections.OceanProfileContent(
+        state = state,
+        onEditProfile = onEditProfile,
+        onOpenPersonalization = onOpenPersonalization,
+        onOpenMenu = { showMenuSheet = true },
+        onOpenCreate = onOpenCreate,
+        onOpenLibrarySection = onOpenLibrarySection,
+        onOpenMediaDetail = onOpenMediaDetail,
+        onOpenCollectionDetail = onOpenCollectionDetail,
+        onOpenJournalDetail = onOpenJournalDetail,
+        onOpenArticleReader = onOpenArticleReader,
+        onOpenSpatialGallery = onOpenSpatialGallery,
+        onOpenThemeStudio = onOpenThemeStudio,
+        onOpenLunariStudio = onOpenLunariStudio,
+        onOpenWidgetsHub = onOpenWidgetsHub,
+        onOpenMoviesCatalog = onOpenMoviesCatalog,
+        onOpenMovieDetail = onOpenMovieDetail,
+        onOpenMovieDiary = onOpenMovieDiary,
+        onOpenCollectionsHub = onOpenCollectionsHub,
+        currentPlayingTrackId = currentPlayingTrackId,
+        isMusicPlaying = isMusicPlaying,
+        currentPlayingTitle = currentPlayingTitle,
+        currentPlayingArtist = currentPlayingArtist,
+        currentPlayingCoverPath = currentPlayingCoverPath,
+        onToggleProfileMusic = onToggleProfileMusic
+    )
 }
 
 @Composable
@@ -1176,6 +720,7 @@ private fun ArchiveGridCell(
         }
 
         is ArchiveGridTile.QuoteEntry -> {
+            val uColors = LocalUniverseColors.current
             Box(
                 modifier = modifier
                     .background(Brush.verticalGradient(tile.gradient))
@@ -1194,7 +739,7 @@ private fun ArchiveGridCell(
                                 fontSize = 11.sp,
                                 lineHeight = 13.sp
                             ),
-                            color = Color.White,
+                            color = if (uColors.isDark) Color.White else uColors.inkPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1204,7 +749,7 @@ private fun ArchiveGridCell(
                                 fontSize = 9.5.sp,
                                 lineHeight = 12.sp
                             ),
-                            color = Color(0xFFC4C9D4),
+                            color = if (uColors.isDark) Color(0xFFC4C9D4) else uColors.inkSecondary,
                             maxLines = 4,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1214,13 +759,13 @@ private fun ArchiveGridCell(
                         Text(
                             text = "@${tile.authorHandle} • ${tile.meta}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                            color = Color(0xFF9098A6),
+                            color = if (uColors.isDark) Color(0xFF9098A6) else uColors.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = Color.Black.copy(alpha = 0.45f)
+                            color = if (uColors.isDark) Color.Black.copy(alpha = 0.45f) else uColors.primary.copy(alpha = 0.14f)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1232,13 +777,13 @@ private fun ArchiveGridCell(
                                 Icon(
                                     imageVector = Icons.Outlined.BookmarkBorder,
                                     contentDescription = null,
-                                    tint = Color(0xFF8FB3FF),
+                                    tint = if (uColors.isDark) Color(0xFF8FB3FF) else uColors.primary,
                                     modifier = Modifier.size(10.dp)
                                 )
                                 Text(
                                     text = tile.tagLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                                    color = Color.White,
+                                    color = if (uColors.isDark) Color.White else uColors.inkPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1397,6 +942,7 @@ fun ProfileEditScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     val uColors = LocalUniverseColors.current
     var displayName by remember(profile.updatedAt) { mutableStateOf(profile.displayName) }
     var handle by remember(profile.updatedAt) { mutableStateOf(profile.handle) }
@@ -1404,16 +950,18 @@ fun ProfileEditScreen(
     var quote by remember(profile.updatedAt) { mutableStateOf(profile.quote) }
     var interests by remember(profile.updatedAt) { mutableStateOf(profile.interests) }
     var intellectualFocus by remember(profile.updatedAt) { mutableStateOf(profile.intellectualFocus) }
-    var avatarUri by remember { mutableStateOf<Uri?>(null) }
-    var coverUri by remember { mutableStateOf<Uri?>(null) }
+    var avatarUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
+    var coverUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
 
-    val avatarPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) avatarUri = uri }
+    val avatarPicker = rememberSafeImagePicker(
+        onImagePicked = { uri -> avatarUri = uri },
+        onError = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
+    )
 
-    val coverPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) coverUri = uri }
+    val coverPicker = rememberSafeImagePicker(
+        onImagePicked = { uri -> coverUri = uri },
+        onError = { msg -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
+    )
 
     UniverseBackdrop {
         Column(
@@ -1436,9 +984,7 @@ fun ProfileEditScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(
-                        onClick = {
-                            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
+                        onClick = { avatarPicker.launchGallery() },
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, uColors.hairlineBorder)
@@ -1446,9 +992,7 @@ fun ProfileEditScreen(
                         Text(if (avatarUri != null) "Foto Profil Dipilih ✓" else "Ubah Foto Profil", color = uColors.primary)
                     }
                     OutlinedButton(
-                        onClick = {
-                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
+                        onClick = { coverPicker.launchGallery() },
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, uColors.hairlineBorder)
@@ -1651,7 +1195,7 @@ fun BackupRestoreScreen(
                     ) {
                         Text("Ringkasan Arsip Saat Ini", style = MaterialTheme.typography.titleMedium, color = uColors.inkPrimary)
                         Text(
-                            text = "${state.journals.size} Jurnal • ${state.articles.size + state.notes.size} Tulisan • ${state.photos.size} Foto • ${state.videos.size} Video • ${state.collections.size} Koleksi • ${state.sketches.size} Sketsa • ${state.todoTasks.size} Tugas",
+                            text = "${state.journals.size} Jurnal • ${state.articles.size + state.notes.size} Tulisan • ${state.photos.size} Foto • ${state.videos.size} Video • ${state.collections.size} Koleksi • ${state.todoTasks.size} Tugas",
                             style = MaterialTheme.typography.bodySmall,
                             color = uColors.inkSecondary
                         )

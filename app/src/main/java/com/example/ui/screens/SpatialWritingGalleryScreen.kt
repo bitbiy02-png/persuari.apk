@@ -323,134 +323,111 @@ fun SpatialWritingGalleryScreen(
             val canPrev = items.size > 1 && pagerState.currentPage > 0
             val canNext = items.size > 1 && pagerState.currentPage < items.lastIndex
 
-            // Top Floating Museum Browser Glass Bar (matching reference image: [<] [>] [AA domain.com ✎] [+])
+            // Clean Floating Glass Header: [←]  Galeri 3D • N entri  [🔍] [♥] [+]
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 16.dp),
                 shape = RoundedCornerShape(50),
-                color = Color(0xCC3C3732),
-                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.36f)),
-                shadowElevation = 12.dp
+                color = Color(0xCC332E2A),
+                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
+                shadowElevation = 10.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .size(48.dp)
                             .testTag("spatial_gallery_back")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Kembali",
-                            tint = Color.White,
-                            modifier = Modifier.size(17.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = {
-                            if (canPrev) {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(
-                                        page = pagerState.currentPage - 1,
-                                        animationSpec = tween(420, easing = FastOutSlowInEasing)
-                                    )
-                                }
-                            }
-                        },
-                        enabled = canPrev,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (canPrev) 0.14f else 0.05f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Geser kiri",
-                            tint = if (canPrev) Color.White else Color.White.copy(alpha = 0.35f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            if (canNext) {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(
-                                        page = pagerState.currentPage + 1,
-                                        animationSpec = tween(420, easing = FastOutSlowInEasing)
-                                    )
-                                }
-                            }
-                        },
-                        enabled = canNext,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (canNext) 0.14f else 0.05f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Geser kanan",
-                            tint = if (canNext) Color.White else Color.White.copy(alpha = 0.35f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Center Dark Frosted Address / Typography Capsule: [AA]  Semestaku.galeri  [✎]
-                    Surface(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable {
-                                quickEditingItem = activeItem
-                                quickComposeSession++
-                                showQuickComposer = true
-                            }
-                            .testTag("spatial_address_quick_format"),
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.28f),
-                        border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f))
+                            .padding(horizontal = 4.dp)
                     ) {
-                        Row(
+                        Text(
+                            text = "Galeri 3D",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = PlayfairDisplayFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${items.size} ${activeTab.label.lowercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showSearchBar = !showSearchBar },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("spatial_gallery_search_toggle")
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (showSearchBar) 0.28f else 0.10f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "AA",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = PlayfairDisplayFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = Color.White.copy(alpha = 0.9f)
-                            )
-                            Text(
-                                text = "Galeri.${activeTab.label}",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.2.sp
-                                ),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
                             Icon(
-                                imageVector = Icons.Outlined.EditNote,
-                                contentDescription = "Tulis cepat & format",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Cari tulisan",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { filterFavoritesOnly = !filterFavoritesOnly },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("spatial_gallery_favorite_filter")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (filterFavoritesOnly) Terracotta.copy(alpha = 0.85f)
+                                    else Color.White.copy(alpha = 0.10f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (filterFavoritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Filter favorit",
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
@@ -458,85 +435,69 @@ fun SpatialWritingGalleryScreen(
                     IconButton(
                         onClick = triggerCreateNew,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.22f))
+                            .size(48.dp)
                             .testTag("section_add_fab")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "Tulis baru",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = "Tulis baru",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Compact Segmented Frosted Tabs: Jurnal | Artikel & Esai | Catatan + Favorite Filter
-            Row(
+            // Centered Segmented Tabs: Jurnal | Artikel & Esai | Catatan
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 24.dp),
+                shape = RoundedCornerShape(50),
+                color = Color(0x992D2925),
+                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f))
             ) {
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(50),
-                    color = Color(0x992D2925),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SpatialWritingTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent)
-                                    .clickable { activeTab = tab }
-                                    .padding(horizontal = 13.dp, vertical = 6.dp)
-                                    .testTag("spatial_tab_${tab.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
-                                    maxLines = 1
-                                )
-                            }
+                    SpatialWritingTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                                .clickable { activeTab = tab }
+                                .testTag("spatial_tab_${tab.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                }
-
-                IconButton(
-                    onClick = { filterFavoritesOnly = !filterFavoritesOnly },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (filterFavoritesOnly) Terracotta.copy(alpha = 0.85f)
-                            else Color(0x992D2925)
-                        )
-                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = if (filterFavoritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Filter favorit",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
                 }
             }
 
@@ -576,7 +537,7 @@ fun SpatialWritingGalleryScreen(
                 }
             }
 
-            // Main 3D Carousel Stage + Floating Left Glass Action Pill
+            // Main 3D Carousel Stage
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -602,11 +563,11 @@ fun SpatialWritingGalleryScreen(
                         }
                     )
                 } else {
-                    // Horizontal 5-Card Layered 3D Coverflow Pager
+                    // Horizontal Layered 3D Coverflow Pager (optimized: renders 3 cards max)
                     HorizontalPager(
                         state = pagerState,
-                        contentPadding = PaddingValues(horizontal = 56.dp),
-                        beyondViewportPageCount = 3,
+                        contentPadding = PaddingValues(horizontal = 42.dp),
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("spatial_writing_pager")
@@ -644,11 +605,7 @@ fun SpatialWritingGalleryScreen(
                                     }
                                 },
                                 onExpand = { triggerOpenFull(item) },
-                                onQuickFormat = {
-                                    quickEditingItem = item
-                                    quickComposeSession++
-                                    showQuickComposer = true
-                                },
+                                onQuickFormat = { triggerEditItem(item) },
                                 onEdit = { triggerEditItem(item) },
                                 onToggleFavorite = {
                                     if (item.journalEntity != null) onToggleJournalFavorite(item.journalEntity)
@@ -662,193 +619,84 @@ fun SpatialWritingGalleryScreen(
                         }
                     }
                 }
-
-                // Left Floating Vertical Glass Action Pill (matching reference image!)
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 10.dp)
-                        .zIndex(20f),
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xC83A3530),
-                    border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.34f)),
-                    shadowElevation = 10.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (activeItem != null) triggerEditItem(activeItem) else triggerCreateNew()
-                            },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .testTag("spatial_rail_edit")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Sunting tulisan",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (activeItem != null) {
-                                    if (activeItem.journalEntity != null) onToggleJournalFavorite(activeItem.journalEntity)
-                                    else if (activeItem.writingEntity != null) onToggleWritingFavorite(activeItem.writingEntity)
-                                }
-                            },
-                            enabled = activeItem != null,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (activeItem?.isFavorite == true) Terracotta.copy(alpha = 0.72f)
-                                    else Color.White.copy(alpha = 0.10f)
-                                )
-                        ) {
-                            Icon(
-                                imageVector = if (activeItem?.isFavorite == true) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Favorit",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                quickEditingItem = activeItem
-                                quickComposeSession++
-                                showQuickComposer = true
-                            },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .testTag("spatial_rail_quick_style")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ColorLens,
-                                contentDescription = "Gaya huruf & warna",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
             }
 
-            // Bottom Floating Glass Capsule Control Pill: <  Avatar + Title/Info  🔍  >
+            // Clean Bottom Navigation Capsule: [←]  Title / Progress  [→]
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 30.dp),
+                    .padding(horizontal = 24.dp),
                 shape = RoundedCornerShape(50),
-                color = Color(0xCC3C3732),
-                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.34f)),
+                color = Color(0xCC332E2A),
+                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.28f)),
                 shadowElevation = 10.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val canPrev = items.size > 1 && pagerState.currentPage > 0
-                    val canNext = items.size > 1 && pagerState.currentPage < items.lastIndex
-
                     IconButton(
                         onClick = {
                             if (canPrev) {
                                 scope.launch {
                                     pagerState.animateScrollToPage(
                                         page = pagerState.currentPage - 1,
-                                        animationSpec = tween(420, easing = FastOutSlowInEasing)
+                                        animationSpec = tween(380, easing = FastOutSlowInEasing)
                                     )
                                 }
                             }
                         },
                         enabled = canPrev,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (canPrev) 0.18f else 0.06f))
+                            .size(48.dp)
                             .testTag("spatial_scroll_left")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Geser ke kiri",
-                            tint = if (canPrev) Color.White else Color.White.copy(alpha = 0.35f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Center Emblem + Active Entry Metadata
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(enabled = activeItem != null) {
-                                if (activeItem != null) triggerOpenFull(activeItem)
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(Terracotta, OchreAmber)
-                                    )
-                                ),
+                                .background(Color.White.copy(alpha = if (canPrev) 0.18f else 0.06f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = (activeItem?.title?.firstOrNull() ?: activeTab.label.first()).uppercase(),
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = PlayfairDisplayFamily, fontWeight = FontWeight.Bold),
-                                color = Color.White
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeItem?.title ?: "${activeTab.label} Kosong",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (activeItem != null) {
-                                    "${pagerState.currentPage + 1} / ${items.size} • ${activeItem.dateLabel}"
-                                } else {
-                                    "Ketuk + untuk mulai menulis"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                                color = Color.White.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Geser ke kiri",
+                                tint = if (canPrev) Color.White else Color.White.copy(alpha = 0.35f),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
-                    IconButton(
-                        onClick = { showSearchBar = !showSearchBar },
+                    Column(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (showSearchBar) 0.28f else 0.14f))
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = activeItem != null) {
+                                if (activeItem != null) triggerOpenFull(activeItem)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Cari tulisan",
-                            tint = Color.White,
-                            modifier = Modifier.size(17.dp)
+                        Text(
+                            text = activeItem?.title ?: "${activeTab.label} Kosong",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (activeItem != null) {
+                                "${pagerState.currentPage + 1} / ${items.size} • ${activeItem.dateLabel}"
+                            } else {
+                                "Ketuk + untuk mulai menulis"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -858,24 +706,30 @@ fun SpatialWritingGalleryScreen(
                                 scope.launch {
                                     pagerState.animateScrollToPage(
                                         page = pagerState.currentPage + 1,
-                                        animationSpec = tween(420, easing = FastOutSlowInEasing)
+                                        animationSpec = tween(380, easing = FastOutSlowInEasing)
                                     )
                                 }
                             }
                         },
                         enabled = canNext,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (canNext) 0.18f else 0.06f))
+                            .size(48.dp)
                             .testTag("spatial_scroll_right")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Geser ke kanan",
-                            tint = if (canNext) Color.White else Color.White.copy(alpha = 0.35f),
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (canNext) 0.18f else 0.06f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Geser ke kanan",
+                                tint = if (canNext) Color.White else Color.White.copy(alpha = 0.35f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1008,43 +862,26 @@ private fun SpatialHeroGlassCard(
                         )
                 )
 
-                // Top Pill Overlay Row: [<]   [⤢ Perluas]   [•••]
+                // Clean Top Pill Overlay Row: [badge]   [⤢ Baca]   [•••]
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (canStepLeft) {
-                        IconButton(
-                            onClick = { if (isCenter) onStepLeft() },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.38f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Kartu sebelumnya",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.Black.copy(alpha = 0.36f),
-                            border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.3f))
-                        ) {
-                            Text(
-                                text = item.badge,
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
-                                color = Color.White,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.42f),
+                        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.28f))
+                    ) {
+                        Text(
+                            text = item.badge,
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
 
                     Surface(
@@ -1052,22 +889,23 @@ private fun SpatialHeroGlassCard(
                         color = Color.White.copy(alpha = 0.24f),
                         border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.45f)),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clickable(enabled = isCenter) { onExpand() }
                             .testTag("spatial_card_expand_${item.key}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.OpenInFull,
-                                contentDescription = "Perluas bacaan",
+                                contentDescription = "Baca penuh",
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Perluas",
+                                text = "Baca",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White
                             )
@@ -1077,17 +915,22 @@ private fun SpatialHeroGlassCard(
                     Box {
                         IconButton(
                             onClick = { if (isCenter) showMenu = true },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.36f))
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MoreHoriz,
-                                contentDescription = "Opsi kartu",
-                                tint = Color.White,
-                                modifier = Modifier.size(17.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.40f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreHoriz,
+                                    contentDescription = "Opsi kartu",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                         DropdownMenu(
                             expanded = showMenu,

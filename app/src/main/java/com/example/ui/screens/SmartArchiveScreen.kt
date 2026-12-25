@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +37,7 @@ import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.LocalFileImage
 import com.example.ui.components.ReflectAtmosphereBackdrop
 import com.example.ui.components.formatShortDate
+import com.example.ui.components.rememberSafeImagePicker
 import com.example.ui.theme.LocalUniverseColors
 
 @Composable
@@ -89,10 +91,9 @@ fun SmartArchiveScreen(
         }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
+    val context = LocalContext.current
+    val imagePicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
             onUploadImageMaterial(
                 uri,
                 pendingImageType,
@@ -100,8 +101,11 @@ fun SmartArchiveScreen(
                 selectedFolder ?: "Catatan Kelas",
                 learningState.activeAccount.academicYear
             )
+        },
+        onError = { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
         }
-    }
+    )
 
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -189,7 +193,7 @@ fun SmartArchiveScreen(
                     Button(
                         onClick = {
                             pendingImageType = LearningMaterialTypes.HANDWRITTEN_NOTE
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            imagePicker.launchGallery()
                         },
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.testTag("archive_upload_handwritten_button")

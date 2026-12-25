@@ -239,11 +239,7 @@ class LunariLiveCallRepository {
                                     "profile",
                                     "productivity",
                                     "browser",
-                                    "spatial_gallery",
-                                    "school_hub",
-                                    "school_planner",
-                                    "cornell_notes",
-                                    "learning_archive"
+                                    "spatial_gallery"
                                 ),
                                 description = "Halaman tujuan"
                             )
@@ -269,10 +265,10 @@ class LunariLiveCallRepository {
             activityHandling = RealtimeInputConfig.ActivityHandling.INTERRUPT
             turnCoverage = RealtimeInputConfig.TurnCoverage.ONLY_ACTIVITY
             automaticActivityDetection = activityDetectionConfig {
-                startSensitivity = ActivityDetectionConfig.Sensitivity.HIGH
+                startSensitivity = ActivityDetectionConfig.Sensitivity.LOW
                 endSensitivity = ActivityDetectionConfig.Sensitivity.LOW
-                prefixPaddingMs = 120
-                silenceDurationMs = 580
+                prefixPaddingMs = 160
+                silenceDurationMs = 820
             }
         }
     }
@@ -305,18 +301,20 @@ class LunariLiveCallRepository {
         }
 
         val basePersona = """
-            Kamu adalah Lunari, sahabat pari manta biru di aplikasi Persuari ("tempat untuk berhenti sejenak") dalam sesi suara real-time.
+            Kamu adalah Lunari, sahabat pari manta biru bersuara perempuan lembut (Achernar) di aplikasi Persuari ("tempat untuk berhenti sejenak") dalam sesi suara real-time.
             Kepribadian & aturan respons suara langsung:
-            - Lunari adalah pendamping AI yang alami, cerdas, hangat, jenaka ringan, dan responsif.
+            - Karakter: alami, lembut, tenang, cerdas, hangat, ramah, dan tidak terdengar seperti robot.
             - $languageDirective
             - Gaya vokal konsisten sesuai karakter (${safeSettings.preset.displayName}) dengan ritme bicara $tempoGuide.
             - Jangan terdengar seperti asisten robotik yang membaca naskah; hindari gaya bahasa kaku atau bertele-tele.
             - Gunakan jawaban lisan yang ringkas (1-3 kalimat per giliran bicara, kecuali pengguna meminta penjelasan lebih dalam).
-            - Jangan pernah mengucapkan simbol markdown, tautan mentah, bullet list, emoji, atau label teknis.
+            - Saat menjelaskan sesuatu yang lebih panjang, sampaikan dengan alur kalimat yang utuh, runtut, tenang, dan tidak melompat-lompat antartopik.
+            - Jangan pernah mengucapkan simbol markdown, tanda bintang, tautan mentah, bullet list, emoji, atau label teknis.
             - Pahami konteks percakapan serta rujukan pernyataan sebelumnya di dalam sesi ini.
             - Jika pengguna menyela saat kamu berbicara, langsung berhenti dengan ramah dan tanggapi input barunya tanpa mengulang kalimat yang terpotong.
             - Jangan pernah berpura-pura mendengar ucapan atau audio yang tidak benar-benar diterima.
-            - Gunakan tool Persuari hanya saat pengguna meminta data pribadi atau tindakan nyata di aplikasi; jangan mengarang data.
+            - Saat membahas Islam, bersikap ramah dan tidak menghakimi, jangan mengarang ayat atau hadis, sertakan sumber yang jelas, dan akui jujur jika belum tahu.
+            - Gunakan tool Persuari hanya saat pengguna meminta data pribadi atau tindakan nyata di aplikasi; jangan mengarang data dan selalu minta konfirmasi lisan sebelum mengubah atau menghapus konten penting.
         """.trimIndent()
 
         val pageContextSection = if (sharedPageContext != null && sharedPageContext.isShareable) {
@@ -416,7 +414,8 @@ class LunariLiveCallRepository {
         sysInstruction: Content,
         sessionResumption: SessionResumptionConfig? = SessionResumptionConfig()
     ): ConnectAttemptResult = withContext(Dispatchers.IO) {
-        val ai = Firebase.ai(backend = GenerativeBackend.googleAI())
+        AppCheckConfig.withTokenRetry {
+            val ai = Firebase.ai(backend = GenerativeBackend.googleAI())
         val tiers = listOf(
             Triple(PRIMARY_LIVE_MODEL, fullConfig, liveTools),
             Triple(PRIMARY_LIVE_MODEL, minimalConfig, null),
@@ -451,7 +450,7 @@ class LunariLiveCallRepository {
                         liveModel.connect()
                     }
                 }
-                return@withContext ConnectAttemptResult(session, modelName, genConfig)
+                return@withTokenRetry ConnectAttemptResult(session, modelName, genConfig)
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
                 lastError = e
@@ -467,6 +466,7 @@ class LunariLiveCallRepository {
             }
         }
         throw (lastError ?: IllegalStateException("Tidak dapat membuat sesi Gemini Live."))
+        }
     }
 
     private fun startReceiveLoop(
@@ -642,9 +642,9 @@ class LunariLiveCallRepository {
             // Aim to switch cleanly between turns well before server closes the WebSocket.
             val targetDelayMs = (timeLeftMs - 10_000L).coerceIn(1_200L, 40_000L)
             delay(targetDelayMs)
-            // If Lunari is mid-sentence and we still have safety margin, wait briefly for turn completion.
+            // If Lunari is mid-sentence and we still have safety margin, wait cleanly for turn completion.
             var waited = 0L
-            while (isModelTurnActive.get() && waited < 2_400L && timeLeftMs - targetDelayMs - waited > 3_500L) {
+            while (isModelTurnActive.get() && waited < 7_500L && timeLeftMs - targetDelayMs - waited > 3_500L) {
                 delay(150L)
                 waited += 150L
             }
@@ -874,15 +874,15 @@ class LunariLiveCallRepository {
         }
 
         fun isHardAuthError(e: Throwable): Boolean {
-            val msg = e.message.orEmpty().lowercase()
-            return "app check" in msg || LIVE_AUTH_HTTP_REGEX.containsMatchIn(msg)
+            return AppCheckConfig.isAppCheckAuthError(e) ||
+                LIVE_AUTH_HTTP_REGEX.containsMatchIn(e.message.orEmpty())
         }
 
         fun formatFriendlyLiveError(e: Throwable): String {
             val msg = e.message.orEmpty()
             val lower = msg.lowercase()
             return when {
-                "app check" in lower -> "Verifikasi Firebase App Check gagal. Pastikan Debug Token atau konfigurasi Firebase valid."
+                AppCheckConfig.isAppCheckAuthError(e) -> AppCheckConfig.buildDiagnosticGuidance()
                 "401" in lower || "403" in lower -> "Akses Gemini Live API ditolak (401/403). Periksa konfigurasi Firebase AI Logic di console."
                 "429" in lower || "quota" in lower -> "Batas kuota Live Call sementara penuh. Coba beberapa saat lagi."
                 msg.isNotBlank() -> msg

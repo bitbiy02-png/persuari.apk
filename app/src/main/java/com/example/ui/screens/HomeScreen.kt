@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -22,6 +18,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +36,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,18 +102,6 @@ private data class HomeShowcaseCardData(
     val onClick: () -> Unit
 )
 
-private data class HomeCardCoverTarget(
-    val cardId: String,
-    val cardLabel: String,
-    val aspectRatio: Float
-)
-
-private data class HomeCardCoverEditorState(
-    val target: HomeCardCoverTarget,
-    val pickedUri: Uri? = null,
-    val existingConfig: HomeCardCoverConfig? = null
-)
-
 @Composable
 fun HomeScreen(
     state: UniverseUiState,
@@ -135,7 +121,13 @@ fun HomeScreen(
     onOpenSchoolHub: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
     onOpenLunariStudio: () -> Unit = {},
-    onToggleTodo: (TodoTaskEntity) -> Unit = {}
+    onOpenLunariChess: () -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
+    onOpenBook: (String) -> Unit = {},
+    onOpenMovieDetail: (Long) -> Unit = {},
+    onOpenExploreTopic: (String) -> Unit = {},
+    onToggleTodo: (TodoTaskEntity) -> Unit = {},
+    onOpenDreamWall: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -143,40 +135,109 @@ fun HomeScreen(
     val greeting = timeGreeting()
 
     var cardCovers by remember { mutableStateOf<Map<String, HomeCardCoverConfig>>(HomeCardCoverStore.loadAll(context)) }
-    var pendingPickTarget by remember { mutableStateOf<HomeCardCoverTarget?>(null) }
-    var coverEditorState by remember { mutableStateOf<HomeCardCoverEditorState?>(null) }
+    var pendingCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCardLabel by rememberSaveable { mutableStateOf("") }
+    var pendingAspectRatio by rememberSaveable { mutableFloatStateOf(1.4f) }
+
+    var editorCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorCardLabel by rememberSaveable { mutableStateOf("") }
+    var editorAspectRatio by rememberSaveable { mutableFloatStateOf(1.4f) }
+    var editorStagedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorExistingPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorError by rememberSaveable { mutableStateOf<String?>(null) }
+    var isStagingCover by remember { mutableStateOf(false) }
     var isSavingCover by remember { mutableStateOf(false) }
 
-    val coverPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        val target = pendingPickTarget
-        pendingPickTarget = null
-        if (uri != null && target != null) {
-            coverEditorState = HomeCardCoverEditorState(
-                target = target,
-                pickedUri = uri,
-                existingConfig = cardCovers[target.cardId]
-            )
+    fun closeCoverEditor() {
+        val stagedToClean = editorStagedPath
+        editorCardId = null
+        editorCardLabel = ""
+        editorStagedPath = null
+        editorExistingPath = null
+        editorError = null
+        if (!stagedToClean.isNullOrBlank()) {
+            scope.launch(Dispatchers.IO) {
+                HomeCardCoverStore.cleanupStagedCover(context, stagedToClean)
+            }
         }
     }
 
+    val coverPicker = rememberSafeImagePicker(
+        onImagePicked = { uri ->
+            val targetId = pendingCardId ?: editorCardId
+            val targetLabel = if (pendingCardId != null) pendingCardLabel else editorCardLabel
+            val targetRatio = if (pendingCardId != null) pendingAspectRatio else editorAspectRatio
+            pendingCardId = null
+            if (targetId != null) {
+                scope.launch {
+                    isStagingCover = true
+                    editorError = null
+                    val stagedResult = withContext(Dispatchers.IO) {
+                        HomeCardCoverStore.stagePickedCoverImage(context, uri)
+                    }
+                    isStagingCover = false
+                    stagedResult.onSuccess { newStagedPath ->
+                        val previousStaged = editorStagedPath
+                        editorCardId = targetId
+                        editorCardLabel = targetLabel
+                        editorAspectRatio = targetRatio
+                        editorStagedPath = newStagedPath
+                        editorExistingPath = cardCovers[targetId]?.imagePath
+                        editorError = null
+                        if (!previousStaged.isNullOrBlank() && previousStaged != newStagedPath) {
+                            withContext(Dispatchers.IO) {
+                                HomeCardCoverStore.cleanupStagedCover(context, previousStaged)
+                            }
+                        }
+                    }.onFailure { err ->
+                        val msg = SafeImageProcessor.describeError(err)
+                        if (editorCardId != null) {
+                            editorError = msg
+                        }
+                        android.widget.Toast.makeText(
+                            context,
+                            "Tidak bisa memuat gambar sampul: $msg",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        },
+        onError = { errMsg ->
+            pendingCardId = null
+            if (editorCardId != null) {
+                editorError = errMsg
+            }
+            android.widget.Toast.makeText(
+                context,
+                errMsg,
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    )
+
     fun requestChangeCover(cardId: String, cardLabel: String, aspectRatio: Float) {
-        val target = HomeCardCoverTarget(cardId, cardLabel, aspectRatio)
-        pendingPickTarget = target
-        coverPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+        pendingCardId = cardId
+        pendingCardLabel = cardLabel
+        pendingAspectRatio = aspectRatio
+        coverPicker.launchGallery()
     }
 
     fun requestAdjustCover(cardId: String, cardLabel: String, aspectRatio: Float) {
         val existing = cardCovers[cardId] ?: return
         if (!existing.isActive) return
-        coverEditorState = HomeCardCoverEditorState(
-            target = HomeCardCoverTarget(cardId, cardLabel, aspectRatio),
-            pickedUri = null,
-            existingConfig = existing
-        )
+        val oldStaged = editorStagedPath
+        editorCardId = cardId
+        editorCardLabel = cardLabel
+        editorAspectRatio = aspectRatio
+        editorStagedPath = null
+        editorExistingPath = existing.imagePath
+        editorError = null
+        if (!oldStaged.isNullOrBlank()) {
+            scope.launch(Dispatchers.IO) {
+                HomeCardCoverStore.cleanupStagedCover(context, oldStaged)
+            }
+        }
     }
 
     fun requestRemoveCover(cardId: String) {
@@ -208,11 +269,10 @@ fun HomeScreen(
         state.photos.size,
         state.videos.size,
         state.articles.size,
-        state.notes.size,
-        state.sketches.size
+        state.notes.size
     ) {
         state.journals.size + state.photos.size + state.videos.size +
-            state.articles.size + state.notes.size + state.sketches.size
+            state.articles.size + state.notes.size
     }
     val totalWritings = remember(state.journals.size, state.articles.size, state.notes.size) {
         state.journals.size + state.articles.size + state.notes.size
@@ -225,6 +285,8 @@ fun HomeScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var showActivityDialog by remember { mutableStateOf(false) }
+    var showInspirationSheet by remember { mutableStateOf(false) }
+    var showRecommendationsSheet by remember { mutableStateOf(false) }
     var isHeroBookmarked by remember { mutableStateOf(false) }
     var heroSlideIndex by remember { mutableIntStateOf(0) }
     var heroSlideDirection by remember { mutableIntStateOf(1) }
@@ -394,17 +456,17 @@ fun HomeScreen(
                 onClick = onOpenProductivity
             ),
             HomeShowcaseCardData(
-                id = "showcase_library",
-                code = "04 • PUSTAKA",
-                title = "Pustaka Semesta",
-                subtitle = "$totalArchiveCount arsip buku, jurnal & galeri",
+                id = "showcase_lunari_chess",
+                code = "04 • CATUR",
+                title = "Catur Lunari",
+                subtitle = "Tantang Lunari bermain catur",
                 accentColors = listOf(
-                    uColors.primarySoft.copy(alpha = 0.82f),
-                    uColors.cardSurfaceSolid.copy(alpha = 0.90f)
+                    uColors.primary.copy(alpha = 0.32f),
+                    uColors.backgroundSecondary.copy(alpha = 0.90f)
                 ),
-                icon = Icons.Outlined.MenuBook,
-                testTag = "home_library_card",
-                onClick = onOpenLibrary
+                icon = Icons.Outlined.Extension,
+                testTag = "home_lunari_chess_card",
+                onClick = onOpenLunariChess
             ),
             HomeShowcaseCardData(
                 id = "showcase_theme_studio",
@@ -482,83 +544,166 @@ fun HomeScreen(
         )
     }
 
-    coverEditorState?.let { editor ->
-        val model: Any? = editor.pickedUri ?: editor.existingConfig?.imagePath?.takeIf { it.isNotBlank() }?.let { File(it) }
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
+    val inspirationPrefs = remember(homeContext) {
+        homeContext.applicationContext.getSharedPreferences("persuari_inspiration_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var quoteRotationOffset by remember {
+        mutableIntStateOf(inspirationPrefs.getInt("quote_rotation_offset", 0))
+    }
+    val advanceAndPersistQuote: () -> Unit = {
+        val next = quoteRotationOffset + 1
+        quoteRotationOffset = next
+        inspirationPrefs.edit().putInt("quote_rotation_offset", next).apply()
+    }
+    val openInspirationWithFreshQuote: () -> Unit = {
+        advanceAndPersistQuote()
+        showInspirationSheet = true
+    }
+    val todayInspiration = remember(state.dailyReflection, quoteRotationOffset) {
+        LunariAquariumDataProvider.dailyInspiration(
+            state = state,
+            manualOffset = quoteRotationOffset
+        )
+    }
+    val readIslamicIds = remember(showRecommendationsSheet) {
+        com.example.data.iman.IslamicLearningAlgorithm.readTopicIds(homeContext)
+    }
+    val islamicShuffleOffset = remember(showRecommendationsSheet) {
+        com.example.data.iman.IslamicLearningAlgorithm.shuffleOffset(homeContext)
+    }
+    val todayRecommendations = remember(
+        state.curatedItems,
+        state.audioItems,
+        state.personalMovies,
+        state.journals,
+        state.articles,
+        readIslamicIds,
+        islamicShuffleOffset
+    ) {
+        LunariAquariumDataProvider.dailyRecommendations(
+            state = state,
+            readIslamicIds = readIslamicIds,
+            islamicShuffleOffset = islamicShuffleOffset
+        )
+    }
+
+    if (showInspirationSheet) {
+        DailyInspirationDetailSheet(
+            inspiration = todayInspiration,
+            onWriteJournal = { onOpenJournalEditor(0L) },
+            onAskLunari = onOpenAiAssistant,
+            onDismiss = { showInspirationSheet = false },
+            onNextQuote = advanceAndPersistQuote
+        )
+    }
+
+    if (showRecommendationsSheet) {
+        LunariRecommendationSheet(
+            recommendations = todayRecommendations,
+            onSelectRecommendation = { rec ->
+                when (rec.kind) {
+                    LunariRecommendationKind.ISLAMIC_STUDY -> onOpenExploreTopic("iman:${rec.targetKey}")
+                    LunariRecommendationKind.BOOK -> onOpenBook(rec.targetKey)
+                    LunariRecommendationKind.MUSIC -> onOpenLibrarySection(LibrarySections.MUSIC)
+                    LunariRecommendationKind.MOVIE -> onOpenMovieDetail(rec.targetId)
+                    LunariRecommendationKind.JOURNAL -> onOpenJournalDetail(rec.targetId)
+                    LunariRecommendationKind.ARTICLE -> onOpenArticleReader(rec.targetId)
+                    LunariRecommendationKind.EXPLORE -> onOpenExploreTopic(rec.targetKey)
+                }
+            },
+            onAskLunari = onOpenAiAssistant,
+            onDismiss = { showRecommendationsSheet = false }
+        )
+    }
+
+    editorCardId?.let { activeCardId ->
+        val stagedFile = editorStagedPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+            ?.takeIf { it.exists() && it.length() > 0L }
+        val existingConfig = cardCovers[activeCardId]
+        val existingFile = (editorExistingPath ?: existingConfig?.imagePath)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { File(it) }
+            ?.takeIf { it.exists() && it.length() > 0L }
+        val model: File? = stagedFile ?: existingFile
+
         if (model != null) {
             HomeCardCoverEditorDialog(
-                cardLabel = editor.target.cardLabel,
-                aspectRatio = editor.target.aspectRatio,
+                cardLabel = editorCardLabel,
+                aspectRatio = editorAspectRatio,
                 imageModel = model,
-                initialConfig = if (editor.pickedUri != null) {
+                initialConfig = if (stagedFile != null) {
                     HomeCardCoverConfig(
-                        overlayAlpha = editor.existingConfig?.overlayAlpha ?: HomeCardCoverConfig.DEFAULT_OVERLAY_ALPHA
+                        overlayAlpha = existingConfig?.overlayAlpha ?: HomeCardCoverConfig.DEFAULT_OVERLAY_ALPHA
                     )
                 } else {
-                    editor.existingConfig ?: HomeCardCoverConfig()
+                    existingConfig ?: HomeCardCoverConfig()
                 },
-                isSaving = isSavingCover,
+                isSaving = isSavingCover || isStagingCover,
+                errorMessage = editorError,
                 onPickDifferentImage = {
-                    pendingPickTarget = editor.target
-                    coverPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
+                    pendingCardId = activeCardId
+                    pendingCardLabel = editorCardLabel
+                    pendingAspectRatio = editorAspectRatio
+                    coverPicker.launchGallery()
                 },
-                onRemoveCover = if (editor.existingConfig?.isActive == true) {
+                onPickFromFiles = {
+                    pendingCardId = activeCardId
+                    pendingCardLabel = editorCardLabel
+                    pendingAspectRatio = editorAspectRatio
+                    coverPicker.launchFiles()
+                },
+                onRemoveCover = if (existingConfig?.isActive == true) {
                     {
-                        val id = editor.target.cardId
-                        coverEditorState = null
-                        requestRemoveCover(id)
+                        closeCoverEditor()
+                        requestRemoveCover(activeCardId)
                     }
                 } else {
                     null
                 },
-                onDismiss = { coverEditorState = null },
+                onDismiss = { closeCoverEditor() },
                 onSave = { scale, offsetX, offsetY, overlayAlpha ->
                     scope.launch {
                         isSavingCover = true
-                        try {
-                            val savedPath = if (editor.pickedUri != null) {
-                                withContext(Dispatchers.IO) {
-                                    HomeCardCoverStore.compressAndCopyImage(
+                        editorError = null
+                        val saveResult = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val finalPath = if (stagedFile != null) {
+                                    HomeCardCoverStore.commitStagedCoverFile(
                                         context = context,
-                                        sourceUri = editor.pickedUri,
-                                        cardId = editor.target.cardId
-                                    )
+                                        stagedPath = stagedFile.absolutePath,
+                                        cardId = activeCardId
+                                    ).getOrThrow()
+                                } else {
+                                    existingFile?.absolutePath
+                                        ?: throw IllegalStateException("Berkas gambar sampul tidak ditemukan.")
                                 }
-                            } else {
-                                editor.existingConfig?.imagePath
-                            }
-                            if (!savedPath.isNullOrBlank()) {
-                                val updated = withContext(Dispatchers.IO) {
-                                    HomeCardCoverStore.saveCover(
-                                        context = context,
-                                        cardId = editor.target.cardId,
-                                        config = HomeCardCoverConfig(
-                                            imagePath = savedPath,
-                                            scale = scale,
-                                            offsetX = offsetX,
-                                            offsetY = offsetY,
-                                            overlayAlpha = overlayAlpha
-                                        )
+                                HomeCardCoverStore.saveCover(
+                                    context = context,
+                                    cardId = activeCardId,
+                                    config = HomeCardCoverConfig(
+                                        imagePath = finalPath,
+                                        scale = scale,
+                                        offsetX = offsetX,
+                                        offsetY = offsetY,
+                                        overlayAlpha = overlayAlpha
                                     )
-                                }
-                                cardCovers = updated
-                            } else {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Gagal memproses gambar sampul. Coba pilih gambar lain.",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
+                                )
                             }
-                        } catch (_: Throwable) {
+                        }
+                        isSavingCover = false
+                        saveResult.onSuccess { updated ->
+                            cardCovers = updated
+                            editorStagedPath = null
+                            closeCoverEditor()
+                        }.onFailure { err ->
+                            val msg = SafeImageProcessor.describeError(err)
+                            editorError = msg
                             android.widget.Toast.makeText(
                                 context,
-                                "Terjadi kendala saat menyimpan latar kartu.",
-                                android.widget.Toast.LENGTH_SHORT
+                                "Gagal menyimpan sampul: $msg",
+                                android.widget.Toast.LENGTH_LONG
                             ).show()
-                        } finally {
-                            isSavingCover = false
-                            coverEditorState = null
                         }
                     }
                 }
@@ -566,11 +711,46 @@ fun HomeScreen(
         }
     }
 
+    if (isStagingCover && editorCardId == null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = uColors.cardSurfaceSolid,
+                border = BorderStroke(1.dp, uColors.hairlineBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = uColors.primary
+                    )
+                    Text(
+                        text = "Menyiapkan gambar sampul...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = uColors.inkPrimary
+                    )
+                }
+            }
+        }
+    }
+
     ThemeAtmosphereBackdrop(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWide = maxWidth >= 720.dp
+            val homeListState = rememberLazyListState()
+            val isAquariumVisible by remember {
+                derivedStateOf {
+                    homeListState.layoutInfo.visibleItemsInfo.isEmpty() ||
+                        homeListState.layoutInfo.visibleItemsInfo.any { it.index == 1 }
+                }
+            }
 
             LazyColumn(
+                state = homeListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
@@ -601,7 +781,9 @@ fun HomeScreen(
                         onOpenSchoolHub = onOpenSchoolHub,
                         onOpenThemeStudio = onOpenThemeStudio,
                         onOpenLunariStudio = onOpenLunariStudio,
+                        onOpenLunariChess = onOpenLunariChess,
                         onOpenActivity = { showActivityDialog = true },
+                        onOpenDreamWall = onOpenDreamWall,
                         onOpenProfile = onOpenProfile
                     )
                 }
@@ -640,57 +822,25 @@ fun HomeScreen(
                                 )
                             }
                             Box(modifier = Modifier.weight(0.65f)) {
-                                val heroCardId = "hero_slide_$safeHeroIndex"
-                                HomeHeroBannerCard(
-                                    cardId = heroCardId,
-                                    slide = activeHero,
-                                    slideIndex = safeHeroIndex,
-                                    slideCount = heroSlides.size,
-                                    slideDirection = heroSlideDirection,
-                                    customCover = cardCovers[heroCardId],
-                                    onChangeCover = { requestChangeCover(heroCardId, activeHero.badge, 1.55f) },
-                                    onAdjustCover = { requestAdjustCover(heroCardId, activeHero.badge, 1.55f) },
-                                    onRemoveCover = { requestRemoveCover(heroCardId) },
-                                    greeting = "$greeting, ${state.profile.displayName}",
-                                    isBookmarked = isHeroBookmarked,
-                                    onToggleBookmark = { isHeroBookmarked = !isHeroBookmarked },
-                                    onPrev = {
-                                        heroSlideDirection = -1
-                                        heroSlideIndex = (safeHeroIndex - 1 + heroSlides.size) % heroSlides.size
-                                    },
-                                    onNext = {
-                                        heroSlideDirection = 1
-                                        heroSlideIndex = (safeHeroIndex + 1) % heroSlides.size
-                                    },
-                                    slidePositionText = "${safeHeroIndex + 1}/${heroSlides.size}"
+                                LunariLivingAquariumCard(
+                                    height = 268.dp,
+                                    isVisible = isAquariumVisible,
+                                    hasSpecialCue = activeTasks.isNotEmpty() || todayEvents.isNotEmpty(),
+                                    onOpenAiAssistant = onOpenAiAssistant,
+                                    onOpenInspiration = openInspirationWithFreshQuote,
+                                    onOpenRecommendations = { showRecommendationsSheet = true }
                                 )
                             }
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            val heroCardId = "hero_slide_$safeHeroIndex"
-                            HomeHeroBannerCard(
-                                cardId = heroCardId,
-                                slide = activeHero,
-                                slideIndex = safeHeroIndex,
-                                slideCount = heroSlides.size,
-                                slideDirection = heroSlideDirection,
-                                customCover = cardCovers[heroCardId],
-                                onChangeCover = { requestChangeCover(heroCardId, activeHero.badge, 1.45f) },
-                                onAdjustCover = { requestAdjustCover(heroCardId, activeHero.badge, 1.45f) },
-                                onRemoveCover = { requestRemoveCover(heroCardId) },
-                                greeting = "$greeting, ${state.profile.displayName}",
-                                isBookmarked = isHeroBookmarked,
-                                onToggleBookmark = { isHeroBookmarked = !isHeroBookmarked },
-                                onPrev = {
-                                    heroSlideDirection = -1
-                                    heroSlideIndex = (safeHeroIndex - 1 + heroSlides.size) % heroSlides.size
-                                },
-                                onNext = {
-                                    heroSlideDirection = 1
-                                    heroSlideIndex = (safeHeroIndex + 1) % heroSlides.size
-                                },
-                                slidePositionText = "${safeHeroIndex + 1}/${heroSlides.size}"
+                            LunariLivingAquariumCard(
+                                height = 268.dp,
+                                isVisible = isAquariumVisible,
+                                hasSpecialCue = activeTasks.isNotEmpty() || todayEvents.isNotEmpty(),
+                                onOpenAiAssistant = onOpenAiAssistant,
+                                onOpenInspiration = openInspirationWithFreshQuote,
+                                onOpenRecommendations = { showRecommendationsSheet = true }
                             )
                             Row(
                                 modifier = Modifier
@@ -809,82 +959,6 @@ fun HomeScreen(
                                             Spacer(modifier = Modifier.weight(1f))
                                         }
                                     }
-                                }
-                            }
-                        }
-
-                        // Dedicated School & Learning Ecosystem Card
-                        val schoolCover = cardCovers["school_hub"]
-                        val hasSchoolCover = schoolCover?.isActive == true
-                        val schoolShape = RoundedCornerShape(uColors.cardCorner)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = onOpenSchoolHub)
-                                .testTag("home_school_hub_card"),
-                            shape = schoolShape,
-                            color = uColors.cardSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (hasSchoolCover) Color.White.copy(alpha = 0.28f) else uColors.hairlineBorder
-                            )
-                        ) {
-                            Box(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                                HomeCardCoverBackgroundLayer(
-                                    config = schoolCover,
-                                    shape = schoolShape,
-                                    contentDescription = "Sampul Lunari School & Belajar",
-                                    modifier = Modifier.matchParentSize()
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .background(if (hasSchoolCover) Color.White.copy(alpha = 0.20f) else uColors.primarySoft),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.School,
-                                            contentDescription = "Lunari School & Belajar",
-                                            tint = if (hasSchoolCover) Color.White else uColors.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Lunari School & Belajar",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (hasSchoolCover) Color.White else uColors.inkPrimary
-                                        )
-                                        Text(
-                                            text = "Jadwal pelajaran, Catatan Cornell, Arsip OCR & Kuis AI",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (hasSchoolCover) Color(0xFFDCEEF5) else uColors.inkSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    HomeCardOverflowMenuButton(
-                                        cardId = "school_hub",
-                                        cardLabel = "Lunari School & Belajar",
-                                        hasCustomCover = hasSchoolCover,
-                                        overCoverImage = hasSchoolCover,
-                                        onChangeCover = { requestChangeCover("school_hub", "Lunari School & Belajar", 2.2f) },
-                                        onAdjustCover = { requestAdjustCover("school_hub", "Lunari School & Belajar", 2.2f) },
-                                        onRemoveCover = { requestRemoveCover("school_hub") }
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Buka School Hub",
-                                        tint = if (hasSchoolCover) Color.White else uColors.inkPrimary
-                                    )
                                 }
                             }
                         }
@@ -1011,7 +1085,9 @@ private fun HomeTopControlBar(
     onOpenSchoolHub: () -> Unit,
     onOpenThemeStudio: () -> Unit,
     onOpenLunariStudio: () -> Unit,
+    onOpenLunariChess: () -> Unit,
     onOpenActivity: () -> Unit,
+    onOpenDreamWall: () -> Unit,
     onOpenProfile: () -> Unit
 ) {
     val uColors = LocalUniverseColors.current
@@ -1091,35 +1167,57 @@ private fun HomeTopControlBar(
                     onOpenBrowser = onOpenBrowser,
                     onOpenSchoolHub = onOpenSchoolHub,
                     onOpenThemeStudio = onOpenThemeStudio,
-                    onOpenLunariStudio = onOpenLunariStudio
+                    onOpenLunariStudio = onOpenLunariStudio,
+                    onOpenLunariChess = onOpenLunariChess
                 )
             }
 
-            // Notification Bell Pill with Alert Dot
+            // Quick Browser shortcut right next to Search
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(uColors.cardSurface)
-                    .border(1.dp, uColors.hairlineBorder, CircleShape)
-                    .clickable(onClick = onOpenActivity)
-                    .testTag("home_activity_bell_button"),
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenBrowser)
+                    .testTag("home_browser_nav_button"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Notifications,
-                    contentDescription = "Aktivitas hari ini",
-                    tint = uColors.inkPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-                if (notificationCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(CoralAlertBadge)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(uColors.cardSurface)
+                        .border(1.dp, uColors.hairlineBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = "Buka Browser",
+                        tint = uColors.inkPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Wishlist / My Little Dream Wall Pill (exact circled slot)
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenDreamWall)
+                    .testTag("home_wishlist_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(uColors.cardSurface)
+                        .border(1.dp, uColors.hairlineBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.StarOutline,
+                        contentDescription = "My Little Dream Wall",
+                        tint = uColors.inkPrimary,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -1173,7 +1271,8 @@ private fun HomeTopControlBar(
                 onOpenBrowser = onOpenBrowser,
                 onOpenSchoolHub = onOpenSchoolHub,
                 onOpenThemeStudio = onOpenThemeStudio,
-                onOpenLunariStudio = onOpenLunariStudio
+                onOpenLunariStudio = onOpenLunariStudio,
+                onOpenLunariChess = onOpenLunariChess
             )
         }
     }
@@ -1187,7 +1286,8 @@ private fun HomeNavPillRow(
     onOpenBrowser: () -> Unit,
     onOpenSchoolHub: () -> Unit,
     onOpenThemeStudio: () -> Unit,
-    onOpenLunariStudio: () -> Unit
+    onOpenLunariStudio: () -> Unit,
+    onOpenLunariChess: () -> Unit
 ) {
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1195,13 +1295,13 @@ private fun HomeNavPillRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         HomeTopNavPill(label = "Home", selected = true, testTag = "home_pill_home", onClick = {})
-        HomeTopNavPill(label = "Sekolah", selected = false, testTag = "home_pill_school", onClick = onOpenSchoolHub)
         HomeTopNavPill(label = "Pustaka", selected = false, testTag = "home_pill_library", onClick = onOpenLibrary)
         HomeTopNavPill(label = "Buku", selected = false, testTag = "home_pill_books", onClick = onOpenBooks)
         HomeTopNavPill(label = "Kosmos", selected = false, testTag = "home_pill_explore", onClick = onOpenExplore)
         HomeTopNavPill(label = "Browser", selected = false, testTag = "home_pill_browser", onClick = onOpenBrowser)
         HomeTopNavPill(label = "Tema", selected = false, testTag = "home_pill_theme_studio", onClick = onOpenThemeStudio)
         HomeTopNavPill(label = "Lunari", selected = false, testTag = "home_pill_lunari_studio", onClick = onOpenLunariStudio)
+        HomeTopNavPill(label = "Catur", selected = false, testTag = "home_pill_lunari_chess", onClick = onOpenLunariChess)
     }
 }
 
@@ -1971,7 +2071,7 @@ private fun CompactBookGlassRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF3F8FF))
+                    .background(uColors.primarySoft)
                     .border(0.8.dp, uColors.hairlineBorder, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {

@@ -2,9 +2,6 @@ package com.example.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,10 +16,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.local.*
@@ -39,17 +39,21 @@ fun CollectionEditorScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     val uColors = LocalUniverseColors.current
 
     var title by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
     var description by remember(existing?.id) { mutableStateOf(existing?.description ?: "") }
     var isFavorite by remember(existing?.id) { mutableStateOf(existing?.isFavorite ?: false) }
-    var coverUri by remember { mutableStateOf<Uri?>(null) }
+    var coverUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) coverUri = uri }
+    val picker = rememberSafeImagePicker(
+        onImagePicked = { uri -> coverUri = uri },
+        onError = { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    )
 
     if (showDeleteDialog && existing != null && onDelete != null) {
         ConfirmDeleteDialog(
@@ -63,23 +67,29 @@ fun CollectionEditorScreen(
         )
     }
 
-    UniverseBackdrop {
+    val palette = com.example.ui.collections.rememberOceanPalette()
+
+    com.example.ui.collections.OceanBlueBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            EditorialTopBar(
+            StudioFloatingTopBar(
                 title = if (existing == null) "Koleksi Baru" else "Sunting Koleksi",
-                subtitle = "Kurasi Semesta",
+                subtitle = "Kurasi semesta pribadimu",
                 onBack = onBack,
-                actions = {
+                saveLabel = "Simpan",
+                saveEnabled = title.isNotBlank(),
+                saveTestTag = "save_collection_button",
+                onSave = { onSave(existing?.id ?: 0L, title, description, coverUri, isFavorite) },
+                leadingAction = {
                     IconButton(onClick = { isFavorite = !isFavorite }) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "Favorit",
-                            tint = if (isFavorite) uColors.primary else uColors.inkMuted
+                            tint = if (isFavorite) palette.starColor else palette.textSecondary
                         )
                     }
                     if (existing != null && onDelete != null) {
@@ -98,90 +108,75 @@ fun CollectionEditorScreen(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(170.dp)
-                        .clickable {
-                            picker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                    shape = MaterialTheme.shapes.large,
-                    color = uColors.cardSurface,
-                    border = BorderStroke(1.dp, uColors.hairlineBorder)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        when {
-                            coverUri != null -> BoundedAsyncImage(
-                                model = coverUri,
-                                contentDescription = "Sampul koleksi",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                maxDecodePx = 960
-                            )
-                            existing?.coverImagePath?.isNotBlank() == true &&
-                                File(existing.coverImagePath).exists() -> LocalFileImage(
-                                path = existing.coverImagePath,
-                                contentDescription = "Sampul koleksi",
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AddPhotoAlternate,
-                                    contentDescription = "Pilih sampul",
-                                    tint = uColors.primary
+                StudioHeroStageCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(186.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { picker.launchGallery() }
+                        ) {
+                            when {
+                                coverUri != null -> {
+                                    BoundedAsyncImage(
+                                        model = coverUri,
+                                        contentDescription = "Sampul koleksi",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                        maxDecodePx = 960
+                                    )
+                                    StudioReplacePill(
+                                        label = "Ganti sampul",
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(10.dp)
+                                    )
+                                }
+                                existing?.coverImagePath?.isNotBlank() == true &&
+                                    File(existing.coverImagePath).exists() -> {
+                                    LocalFileImage(
+                                        path = existing.coverImagePath,
+                                        contentDescription = "Sampul koleksi",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    StudioReplacePill(
+                                        label = "Ganti sampul",
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(10.dp)
+                                    )
+                                }
+                                else -> StudioArtworkPlaceholder(
+                                    icon = Icons.Outlined.AddPhotoAlternate,
+                                    label = "Pilih Sampul Koleksi",
+                                    hint = "Opsional • Buat rakmu terasa personal",
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                Spacer(Modifier.height(6.dp))
-                                Text("Pilih Gambar Sampul Koleksi", color = uColors.inkSecondary)
                             }
                         }
+                        StudioHeroTitleField(
+                            overline = "Nama Koleksi",
+                            value = title,
+                            placeholder = "Beri nama koleksimu...",
+                            onValueChange = { title = it },
+                            inputTestTag = "collection_title_input"
+                        )
                     }
                 }
 
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Nama Koleksi") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("collection_title_input"),
-                    colors = universeTextFieldColors()
-                )
-
-                OutlinedTextField(
+                StudioReflectionCard(
+                    heading = "Tentang Koleksi Ini",
                     value = description,
+                    placeholder = "Cerita, suasana, atau tema yang menyatukan isi di dalamnya...",
                     onValueChange = { description = it },
-                    label = { Text("Deskripsi Koleksi") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = universeTextFieldColors()
+                    minTextHeightDp = 96
                 )
-            }
 
-            Surface(
-                color = uColors.cardSurface,
-                border = BorderStroke(0.5.dp, uColors.hairlineBorder)
-            ) {
-                Button(
-                    onClick = { onSave(existing?.id ?: 0L, title, description, coverUri, isFavorite) },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                        .height(50.dp)
-                        .testTag("save_collection_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = uColors.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text(if (existing == null) "Buat Koleksi" else "Simpan Koleksi")
-                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -199,6 +194,9 @@ fun CollectionDetailScreen(
     onOpenMedia: (Long) -> Unit,
     onOpenArticle: (Long) -> Unit,
     onOpenJournal: (Long) -> Unit,
+    onOpenMovie: (Long) -> Unit = {},
+    onAddMovieToCollection: (collectionId: Long, movie: com.example.data.local.PersonalMovieEntity) -> Unit = { _, _ -> },
+    onRemoveEngineItem: (Long) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -259,14 +257,40 @@ fun CollectionDetailScreen(
                         }
                     }
                 }
+                val existingMovieIds = state.collectionEngineItems
+                    .filter { it.collectionId == collection.id && it.categoryKey == com.example.data.local.CollectionCategoryKeys.MOVIE }
+                    .map { it.refEntityId }
+                    .filter { it > 0L }
+                    .toSet()
+                val movieCandidates = state.personalMovies.filter { it.id !in existingMovieIds }
 
-                if (candidates.isEmpty()) {
+                if (candidates.isEmpty() && movieCandidates.isEmpty()) {
                     Text("Semua item yang tersimpan sudah ada di koleksi ini atau belum ada item yang dibuat.")
                 } else {
                     LazyColumn(
                         modifier = Modifier.heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        items(movieCandidates, key = { "movie_${it.id}" }) { movie ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onAddMovieToCollection(collection.id, movie)
+                                        showAddDialog = false
+                                    },
+                                shape = MaterialTheme.shapes.small,
+                                color = uColors.sandSurface,
+                                border = BorderStroke(1.dp, uColors.hairlineBorder)
+                            ) {
+                                Text(
+                                    text = "Film: ${movie.title}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = uColors.inkPrimary,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
                         items(candidates) { (type, id, label) ->
                             Surface(
                                 modifier = Modifier
@@ -337,6 +361,7 @@ fun CollectionDetailScreen(
                 )
             } else {
                 val refs = state.collectionCrossRefs.filter { it.collectionId == collection.id }
+                val engineItems = state.collectionEngineItems.filter { it.collectionId == collection.id }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(20.dp),
@@ -399,17 +424,61 @@ fun CollectionDetailScreen(
                         }
                     }
 
-                    if (refs.isEmpty()) {
+                    if (refs.isEmpty() && engineItems.isEmpty()) {
                         item {
                             EmptyUniverseState(
                                 icon = Icons.Outlined.AddToPhotos,
                                 title = "Koleksi masih kosong",
-                                description = "Tambahkan foto, video, catatan, artikel, atau entri jurnal ke dalam koleksi ini.",
+                                description = "Tambahkan film, foto, video, catatan, artikel, atau entri jurnal ke dalam koleksi ini.",
                                 actionText = "Tambah Item",
                                 onAction = { showAddDialog = true }
                             )
                         }
                     } else {
+                        items(engineItems, key = { "engine_${it.id}" }) { engItem ->
+                            val isMovie = engItem.categoryKey == com.example.data.local.CollectionCategoryKeys.MOVIE
+                            EditorialCard(
+                                onClick = {
+                                    if (isMovie && engItem.refEntityId > 0L) {
+                                        onOpenMovie(engItem.refEntityId)
+                                    }
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isMovie) "FILM" else engItem.categoryKey,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = uColors.primary
+                                        )
+                                        Text(
+                                            text = engItem.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = uColors.inkPrimary
+                                        )
+                                        if (engItem.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = engItem.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = uColors.inkSecondary
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveEngineItem(engItem.id) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.RemoveCircleOutline,
+                                            contentDescription = "Keluarkan dari koleksi",
+                                            tint = uColors.inkMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(refs, key = { it.id }) { ref ->
                             val itemLabel: Pair<String, String>? = when (ref.itemType) {
                                 CollectionItemTypes.PHOTO, CollectionItemTypes.VIDEO ->

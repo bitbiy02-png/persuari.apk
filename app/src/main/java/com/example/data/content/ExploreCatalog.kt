@@ -21,19 +21,19 @@ data class ExploreTopic(
     val authorBio: String = "",
     val imageUrl: String = "",
     val accentColorHex: String = "#5EC8F2",
-    val chapters: List<BookChapter> = emptyList()
+    val chapters: List<BookChapter> = emptyList(),
+    val fullPassageTitle: String = "",
+    val fullPassageStanzas: List<String> = emptyList(),
+    val meaningTakeaways: List<String> = emptyList(),
+    val reflectionPrompts: List<String> = emptyList(),
+    val literarySymbols: List<Pair<String, String>> = emptyList()
 )
 
 object ExploreCatalog {
 
-    val dailyReflections: List<String> = listOf(
-        "Semesta tidak terburu-buru; setiap bintang membakar cahayanya dalam kesabaran miliaran tahun.",
-        "Menulis adalah cara terbaik agar pikiran yang fana memiliki tempat pulang.",
-        "Kita adalah cara kosmos untuk mengenal dirinya sendiri. — Carl Sagan",
-        "Kebahagiaan bukanlah sesuatu yang sudah jadi; ia tumbuh dari tindakan dan perenunganmu sendiri.",
-        "Membaca adalah bepergian tanpa memindahkan langkah kaki dari beranda malam.",
-        "Simpan kenangan bukan untuk terjebak di masa lalu, melainkan untuk memahami siapa dirimu hari ini."
-    )
+    val dailyReflections: List<String> = LiteraryQuotesLibrary.quotes.map { q ->
+        "${q.text} — ${q.author}"
+    }
 
     val cosmosTopics: List<ExploreTopic> = listOf(
         ExploreTopic(

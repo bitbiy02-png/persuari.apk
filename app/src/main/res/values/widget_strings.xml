@@ -1,0 +1,14 @@
+<resources>
+    <string name="widget_calendar_label">Persuari Calendar</string>
+    <string name="widget_calendar_desc">Kalender bulanan interaktif dengan indikator agenda &amp; pratinjau jadwal.</string>
+    <string name="widget_todo_label">Persuari To-Do List</string>
+    <string name="widget_todo_desc">Tugas aktif dengan centang interaktif yang tersinkronisasi ke Persuari.</string>
+    <string name="widget_gallery_label">Persuari Visual Gallery</string>
+    <string name="widget_gallery_desc">Bingkai foto pribadi &amp; koleksi favorit dari arsip Persuari.</string>
+    <string name="widget_journal_label">Persuari Journal</string>
+    <string name="widget_journal_desc">Cuplikan jurnal, Pikiran Hari Ini, &amp; mode privasi terjaga.</string>
+    <string name="widget_lunari_label">Lunari AI Widget</string>
+    <string name="widget_lunari_desc">Sahabat pari manta biru Lunari dengan sapaan &amp; akses obrolan cepat.</string>
+    <string name="widget_daily_insight_label">Persuari AI Daily Insight</string>
+    <string name="widget_daily_insight_desc">Insight harian berbasis agenda, tugas, &amp; refleksi nyata dari Persuari.</string>
+</resources>

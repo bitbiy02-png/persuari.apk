@@ -2,6 +2,9 @@ package com.example.data.repository
 
 import android.graphics.Bitmap
 import android.net.Uri
+import com.example.data.collections.PlaceMediaArchive
+import com.example.data.collections.PlaceMediaDraft
+import com.example.data.collections.PlaceMediaItem
 import com.example.data.local.*
 import com.example.data.storage.BackupManager
 import com.example.data.storage.BackupSummary
@@ -30,6 +33,7 @@ class UniverseRepository(
     private val todoDao = database.todoTaskDao()
     private val calendarEventDao = database.calendarEventDao()
     private val bookmarkDao = database.webBookmarkDao()
+    private val dreamWallDao = database.dreamWallDao()
 
     val noteFolders: Flow<List<NoteFolderEntity>> = noteFolderDao.observeAll()
     val journals: Flow<List<JournalEntryEntity>> = journalDao.observeAll()
@@ -37,12 +41,14 @@ class UniverseRepository(
     val trashedJournals: Flow<List<JournalEntryEntity>> = journalDao.observeTrashed()
     val notes: Flow<List<WritingEntryEntity>> = writingDao.observeByType(WritingTypes.NOTE)
     val articles: Flow<List<WritingEntryEntity>> = writingDao.observeByType(WritingTypes.ARTICLE)
+    val webClipNotes: Flow<List<WritingEntryEntity>> = writingDao.observeByType(WritingTypes.WEB_CLIP)
     val allWritings: Flow<List<WritingEntryEntity>> = writingDao.observeAll()
     val archivedWritings: Flow<List<WritingEntryEntity>> = writingDao.observeArchived()
     val trashedWritings: Flow<List<WritingEntryEntity>> = writingDao.observeTrashed()
     val recentlyViewedArticles: Flow<List<WritingEntryEntity>> = writingDao.observeRecentlyViewedArticles()
     val photos: Flow<List<MediaItemEntity>> = mediaDao.observeByType(MediaTypes.PHOTO)
     val videos: Flow<List<MediaItemEntity>> = mediaDao.observeByType(MediaTypes.VIDEO)
+    val audioItems: Flow<List<MediaItemEntity>> = mediaDao.observeByType(MediaTypes.AUDIO)
     val allMedia: Flow<List<MediaItemEntity>> = mediaDao.observeAll()
     val collections: Flow<List<CollectionEntity>> = collectionDao.observeAll()
     val collectionCrossRefs: Flow<List<CollectionItemCrossRef>> = collectionDao.observeAllCrossRefs()
@@ -53,6 +59,8 @@ class UniverseRepository(
     val todoTasks: Flow<List<TodoTaskEntity>> = todoDao.observeAll()
     val calendarEvents: Flow<List<CalendarEventEntity>> = calendarEventDao.observeAll()
     val webBookmarks: Flow<List<WebBookmarkEntity>> = bookmarkDao.observeAll()
+    val dreamWallItems: Flow<List<DreamWallEntity>> =
+        dreamWallDao.observeByOwner(DreamWallEntity.DEFAULT_OWNER_ID)
 
     suspend fun ensureDefaultProfile() {
         if (profileDao.getProfileOnce() == null) {
@@ -147,6 +155,17 @@ class UniverseRepository(
             id
         }
     }
+
+    suspend fun saveWebExploreFolder(
+        id: Long = 0L,
+        name: String,
+        colorHex: String = "#3A86C8"
+    ): Long = saveNoteFolder(
+        id = id,
+        name = name,
+        colorHex = colorHex,
+        iconKey = WEB_EXPLORE_FOLDER_ICON
+    )
 
     suspend fun deleteNoteFolder(id: Long) {
         writingDao.clearFolderId(id)
@@ -372,6 +391,84 @@ class UniverseRepository(
         writingDao.update(entry.copy(deletedAt = 0L, isArchived = false, updatedAt = System.currentTimeMillis()))
     }
 
+    suspend fun appendToWebClipNote(
+        noteId: Long,
+        appendedText: String,
+        sourceTitle: String,
+        sourceUrl: String
+    ): Result<Long> = runCatching {
+        val existing = writingDao.getById(noteId)
+            ?: throw IllegalStateException("Catatan penjelajahan tidak ditemukan.")
+        val cleanSnippet = com.example.data.collections.WebClipTextFormatter.formatForReading(
+            raw = appendedText,
+            subtitle = sourceTitle
+        )
+        require(cleanSnippet.isNotBlank()) { "Teks yang diblok masih kosong." }
+        val combinedBody = buildString {
+            if (existing.body.isNotBlank()) {
+                append(existing.body.trimEnd())
+                append("\n\n")
+            }
+            append(cleanSnippet)
+        }
+        val existingTags = existing.tags.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        if (sourceUrl.isNotBlank() && sourceUrl.trim() !in existingTags) {
+            existingTags.add(sourceUrl.trim())
+        }
+        writingDao.update(
+            existing.copy(
+                body = combinedBody,
+                subtitle = existing.subtitle.ifBlank { sourceTitle.trim().ifBlank { sourceUrl.trim() } },
+                tags = existingTags.joinToString(", "),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        noteId
+    }
+
+    suspend fun updateWebClipDetails(
+        noteId: Long,
+        title: String,
+        body: String,
+        folderId: Long?,
+        category: String,
+        coverImageUri: Uri? = null,
+        removeCover: Boolean = false,
+        collagesJson: String? = null
+    ): Result<Unit> = runCatching {
+        val existing = writingDao.getById(noteId)
+            ?: throw IllegalStateException("Catatan penjelajahan tidak ditemukan.")
+        val previousCoverPath = existing.coverImagePath
+        var finalCoverPath = if (removeCover) "" else previousCoverPath
+        if (coverImageUri != null) {
+            finalCoverPath = mediaStorage.copyAndCompressImage(
+                sourceUri = coverImageUri,
+                customSubdir = InternalMediaStorage.FOLDER_PHOTOS,
+                maxDim = 1080,
+                quality = 82
+            ).getOrThrow()
+        }
+        if (previousCoverPath.isNotBlank() && previousCoverPath != finalCoverPath) {
+            val stillReferenced = writingDao.getAllOnce().any {
+                it.id != noteId && it.coverImagePath == previousCoverPath
+            }
+            if (!stillReferenced) {
+                mediaStorage.deleteFileSafely(previousCoverPath)
+            }
+        }
+        writingDao.update(
+            existing.copy(
+                title = title.trim().ifBlank { existing.title.ifBlank { "Catatan Penjelajahan" } },
+                body = body.trim(),
+                folderId = folderId,
+                category = category.trim().ifBlank { "Penjelajahan Web" },
+                coverImagePath = finalCoverPath,
+                collagesJson = collagesJson ?: existing.collagesJson,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun deleteWriting(entry: WritingEntryEntity) {
         val itemType = if (entry.type == WritingTypes.ARTICLE) CollectionItemTypes.ARTICLE else CollectionItemTypes.NOTE
         collectionDao.removeAllCrossRefsForItem(itemType, entry.id)
@@ -495,6 +592,112 @@ class UniverseRepository(
             mediaStorage.deleteFileSafely(item.thumbnailPath)
         }
         mediaDao.deleteById(item.id)
+    }
+
+    // Music Archive CRUD + Custom Album Cover Art
+    suspend fun uploadMusicTrack(
+        audioUri: Uri,
+        coverImageUri: Uri?,
+        title: String,
+        artistOrNotes: String,
+        tags: String,
+        collectionId: Long?,
+        isFavorite: Boolean
+    ): Result<MediaItemEntity> = runCatching {
+        val savedAudio = mediaStorage.copyAudioToPermanentStorage(audioUri).getOrThrow()
+        var finalCoverPath = savedAudio.artworkPath
+        if (coverImageUri != null) {
+            val customCover = mediaStorage.copyMusicCoverImage(coverImageUri).getOrThrow()
+            if (finalCoverPath.isNotBlank() && finalCoverPath != customCover) {
+                mediaStorage.deleteFileSafely(finalCoverPath)
+            }
+            finalCoverPath = customCover
+        }
+
+        val resolvedTitle = title.trim().ifBlank { savedAudio.title }.ifBlank { "Trek Musik Pribadi" }
+        val resolvedDesc = artistOrNotes.trim().ifBlank { savedAudio.artist }
+        val durationLabel = if (savedAudio.durationMs > 0L) {
+            val totalSec = savedAudio.durationMs / 1000L
+            val mins = totalSec / 60L
+            val secs = totalSec % 60L
+            String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+        } else {
+            ""
+        }
+
+        val now = System.currentTimeMillis()
+        val entity = MediaItemEntity(
+            type = MediaTypes.AUDIO,
+            filePath = savedAudio.filePath,
+            thumbnailPath = finalCoverPath,
+            title = resolvedTitle,
+            description = resolvedDesc,
+            tags = tags.trim(),
+            collectionId = collectionId,
+            isFavorite = isFavorite,
+            orientation = durationLabel,
+            createdAt = now,
+            updatedAt = now
+        )
+        val newId = mediaDao.insert(entity)
+        val inserted = entity.copy(id = newId)
+        if (collectionId != null) {
+            collectionDao.insertCrossRef(
+                CollectionItemCrossRef(
+                    collectionId = collectionId,
+                    itemType = MediaTypes.AUDIO,
+                    itemId = newId
+                )
+            )
+        }
+        inserted
+    }
+
+    suspend fun updateMusicCover(
+        item: MediaItemEntity,
+        coverImageUri: Uri
+    ): Result<MediaItemEntity> = runCatching {
+        val newCoverPath = mediaStorage.copyMusicCoverImage(coverImageUri).getOrThrow()
+        if (item.thumbnailPath.isNotBlank() && item.thumbnailPath != newCoverPath) {
+            mediaStorage.deleteFileSafely(item.thumbnailPath)
+        }
+        val updated = item.copy(
+            thumbnailPath = newCoverPath,
+            updatedAt = System.currentTimeMillis()
+        )
+        mediaDao.update(updated)
+        updated
+    }
+
+    suspend fun replaceMusicAudio(
+        item: MediaItemEntity,
+        audioUri: Uri
+    ): Result<MediaItemEntity> = runCatching {
+        val savedAudio = mediaStorage.copyAudioToPermanentStorage(audioUri).getOrThrow()
+        if (item.filePath.isNotBlank() && item.filePath != savedAudio.filePath) {
+            mediaStorage.deleteFileSafely(item.filePath)
+        }
+        val coverPath = if (item.thumbnailPath.isNotBlank()) {
+            item.thumbnailPath
+        } else {
+            savedAudio.artworkPath
+        }
+        val durationLabel = if (savedAudio.durationMs > 0L) {
+            val totalSec = savedAudio.durationMs / 1000L
+            val mins = totalSec / 60L
+            val secs = totalSec % 60L
+            String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+        } else {
+            item.orientation
+        }
+        val updated = item.copy(
+            filePath = savedAudio.filePath,
+            thumbnailPath = coverPath,
+            orientation = durationLabel,
+            updatedAt = System.currentTimeMillis()
+        )
+        mediaDao.update(updated)
+        updated
     }
 
     // Collections CRUD
@@ -705,12 +908,106 @@ class UniverseRepository(
         }
     }
 
+    suspend fun savePlaceMemory(
+        id: Long = 0,
+        title: String,
+        cityOrRegion: String,
+        meaningNotes: String,
+        moodOrTag: String,
+        visitDateMillis: Long = System.currentTimeMillis(),
+        mediaDrafts: List<PlaceMediaDraft> = emptyList(),
+        isFavorite: Boolean = false
+    ): Result<Long> = runCatching {
+        val existing = if (id != 0L) curatedDao.getById(id) else null
+        val finalMedia = mutableListOf<PlaceMediaItem>()
+        for (draft in mediaDrafts) {
+            when (draft) {
+                is PlaceMediaDraft.Existing -> {
+                    if (draft.item.path.isNotBlank()) {
+                        finalMedia.add(draft.item)
+                    }
+                }
+                is PlaceMediaDraft.NewMedia -> {
+                    if (draft.isVideo) {
+                        val savedVideo = mediaStorage.copyMediaToPermanentStorage(
+                            sourceUri = draft.uri,
+                            isVideo = true
+                        ).getOrThrow()
+                        finalMedia.add(
+                            PlaceMediaItem(
+                                path = savedVideo.filePath,
+                                isVideo = true,
+                                thumbPath = savedVideo.thumbnailPath
+                            )
+                        )
+                    } else {
+                        val savedPhoto = mediaStorage.copyAndCompressImage(
+                            sourceUri = draft.uri,
+                            customSubdir = InternalMediaStorage.FOLDER_PHOTOS,
+                            maxDim = 1280,
+                            quality = 84
+                        ).getOrThrow()
+                        finalMedia.add(
+                            PlaceMediaItem(
+                                path = savedPhoto,
+                                isVideo = false,
+                                thumbPath = ""
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val finalPaths = buildSet {
+            finalMedia.forEach { item ->
+                if (item.path.isNotBlank()) add(item.path)
+                if (item.thumbPath.isNotBlank()) add(item.thumbPath)
+            }
+        }
+        if (existing != null) {
+            PlaceMediaArchive.collectDeletablePaths(existing).forEach { oldPath ->
+                if (oldPath !in finalPaths) {
+                    mediaStorage.deleteFileSafely(oldPath)
+                }
+            }
+        }
+
+        val normalizedCity = cityOrRegion.trim()
+        val entity = CuratedItemEntity(
+            id = if (id == 0L) 0L else id,
+            kind = CuratedKinds.PLACE,
+            title = title.trim(),
+            creatorOrSubtitle = normalizedCity,
+            notes = meaningNotes.trim(),
+            externalUrl = PlaceMediaArchive.serialize(finalMedia),
+            imagePath = PlaceMediaArchive.primaryCoverPath(finalMedia),
+            statusOrTag = moodOrTag.trim(),
+            unlockDateMillis = visitDateMillis,
+            isFavorite = isFavorite,
+            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        )
+        if (id == 0L) {
+            curatedDao.insert(entity)
+        } else {
+            curatedDao.update(entity)
+            id
+        }
+    }
+
     suspend fun toggleCuratedFavorite(item: CuratedItemEntity) {
         curatedDao.update(item.copy(isFavorite = !item.isFavorite))
     }
 
     suspend fun deleteCuratedItem(item: CuratedItemEntity) {
-        if (item.imagePath.isNotBlank()) mediaStorage.deleteFileSafely(item.imagePath)
+        if (item.kind == CuratedKinds.PLACE) {
+            PlaceMediaArchive.collectDeletablePaths(item).forEach { path ->
+                mediaStorage.deleteFileSafely(path)
+            }
+        } else {
+            if (item.imagePath.isNotBlank()) mediaStorage.deleteFileSafely(item.imagePath)
+            if (item.externalUrl.isNotBlank()) mediaStorage.deleteFileSafely(item.externalUrl)
+        }
         curatedDao.deleteById(item.id)
     }
 
@@ -857,6 +1154,105 @@ class UniverseRepository(
 
     suspend fun deleteBookmark(id: Long) {
         bookmarkDao.deleteById(id)
+    }
+
+    // My Little Dream Wall CRUD
+    suspend fun saveDreamWallItem(
+        id: Long = 0L,
+        ownerId: String = DreamWallEntity.DEFAULT_OWNER_ID,
+        title: String,
+        description: String,
+        reason: String,
+        personalNotes: String,
+        paperType: String,
+        targetTimeLabel: String,
+        unlockDateMillis: Long = 0L,
+        status: String = DreamStatuses.BELUM_TERWUJUD,
+        newPhotoUri: Uri? = null,
+        removeExistingPhoto: Boolean = false
+    ): Result<Long> = runCatching {
+        val cleanTitle = title.trim().ifBlank { "Impian Baru" }
+        val cleanType = if (paperType in DreamPaperTypes.all) paperType else DreamPaperTypes.DREAM_NOTE
+        val cleanStatus = if (status in DreamStatuses.all) status else DreamStatuses.BELUM_TERWUJUD
+        val existing = if (id != 0L) dreamWallDao.getById(id) else null
+        val resolvedOwnerId = existing?.ownerId ?: ownerId.ifBlank { DreamWallEntity.DEFAULT_OWNER_ID }
+        val now = System.currentTimeMillis()
+
+        var photoPath = existing?.photoPath.orEmpty()
+        if (removeExistingPhoto && photoPath.isNotBlank()) {
+            mediaStorage.deleteFileSafely(photoPath)
+            photoPath = ""
+        }
+        if (newPhotoUri != null) {
+            val savedPath = mediaStorage.copyAndCompressImage(
+                sourceUri = newPhotoUri,
+                customSubdir = InternalMediaStorage.FOLDER_PHOTOS,
+                maxDim = 1080,
+                quality = 82
+            ).getOrThrow()
+            if (photoPath.isNotBlank() && photoPath != savedPath) {
+                mediaStorage.deleteFileSafely(photoPath)
+            }
+            photoPath = savedPath
+        }
+
+        val resolvedUnlockMillis = if (cleanType == DreamPaperTypes.LETTER) unlockDateMillis else 0L
+
+        if (existing == null) {
+            val nextSlot = dreamWallDao.getMaxSlotIndex(resolvedOwnerId) + 1
+            dreamWallDao.insert(
+                DreamWallEntity(
+                    ownerId = resolvedOwnerId,
+                    title = cleanTitle,
+                    description = description.trim(),
+                    reason = reason.trim(),
+                    personalNotes = personalNotes.trim(),
+                    photoPath = photoPath,
+                    paperType = cleanType,
+                    targetTimeLabel = targetTimeLabel.trim(),
+                    unlockDateMillis = resolvedUnlockMillis,
+                    status = cleanStatus,
+                    slotIndex = nextSlot,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } else {
+            dreamWallDao.update(
+                existing.copy(
+                    title = cleanTitle,
+                    description = description.trim(),
+                    reason = reason.trim(),
+                    personalNotes = personalNotes.trim(),
+                    photoPath = photoPath,
+                    paperType = cleanType,
+                    targetTimeLabel = targetTimeLabel.trim(),
+                    unlockDateMillis = resolvedUnlockMillis,
+                    status = cleanStatus,
+                    updatedAt = now
+                )
+            )
+            existing.id
+        }
+    }
+
+    suspend fun updateDreamWallStatus(id: Long, status: String) {
+        val existing = dreamWallDao.getById(id) ?: return
+        val cleanStatus = if (status in DreamStatuses.all) status else existing.status
+        dreamWallDao.update(
+            existing.copy(
+                status = cleanStatus,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteDreamWallItem(id: Long) {
+        val existing = dreamWallDao.getById(id)
+        if (existing != null && existing.photoPath.isNotBlank()) {
+            mediaStorage.deleteFileSafely(existing.photoPath)
+        }
+        dreamWallDao.deleteById(id)
     }
 
     // Backup & Restore

@@ -7,11 +7,15 @@ import androidx.room.PrimaryKey
 object WritingTypes {
     const val NOTE = "NOTE"
     const val ARTICLE = "ARTICLE"
+    const val WEB_CLIP = "WEB_CLIP"
 }
+
+const val WEB_EXPLORE_FOLDER_ICON = "web_explore"
 
 object MediaTypes {
     const val PHOTO = "PHOTO"
     const val VIDEO = "VIDEO"
+    const val AUDIO = "AUDIO"
 }
 
 object CuratedKinds {
@@ -27,6 +31,7 @@ object CuratedKinds {
 object CollectionItemTypes {
     const val PHOTO = "PHOTO"
     const val VIDEO = "VIDEO"
+    const val AUDIO = "AUDIO"
     const val NOTE = "NOTE"
     const val ARTICLE = "ARTICLE"
     const val JOURNAL = "JOURNAL"

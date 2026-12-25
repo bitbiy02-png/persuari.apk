@@ -245,7 +245,7 @@ fun LunariVoiceSettingsSheet(
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White
                                             )
-                                            if (preset == LunariVoicePreset.ACHIRD) {
+                                            if (preset == LunariVoicePreset.ACHERNAR) {
                                                 Surface(
                                                     shape = RoundedCornerShape(999.dp),
                                                     color = SheetMint.copy(alpha = 0.20f)

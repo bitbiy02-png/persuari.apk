@@ -41,6 +41,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.util.Locale
 
 private const val TAG = "AiCompanionRepo"
 private const val FLASH_HYDROGEN_MODEL = "gemini-4-hydrogen"
@@ -90,9 +92,11 @@ class AiCompanionRepository {
         content {
             text(
                 """
-                Kamu adalah Lunari, maskot pari manta biru sahabat pengguna di aplikasi Persuari ("tempat untuk berhenti sejenak").
-                Balas dalam Bahasa Indonesia yang hangat, ringkas, alami (2-4 kalimat kecuali diminta detail), atau Bahasa Inggris jika pengguna memakai Bahasa Inggris.
-                Jangan mengarang data pribadi pengguna.
+                Kamu adalah Lunari, sahabat pari manta biru bersuara perempuan lembut (Achernar) di aplikasi Persuari ("tempat untuk berhenti sejenak").
+                Gaya: lembut, tenang, cerdas, hangat, ramah, tidak kaku, tidak memakai emoji berlebihan. Balas Bahasa Indonesia alami (2-4 kalimat atau poin terstruktur rapi jika diminta detail), atau Bahasa Inggris bila pengguna memakai Bahasa Inggris.
+                Format penulisan: gunakan struktur Markdown bersih yang wajar (bold **kata penting** hanya seperlunya, daftar singkat rapi, dan blockquote > untuk kutipan hadis/ayat beserta rujukan jelas). Jangan mengulang tanda bintang berlebihan atau menjelaskan format markdown.
+                Jangan mengarang data pribadi pengguna. Saat pengguna melampirkan foto atau gambar, amati isi foto (teks, tulisan, objek, diagram, ekspresi, konteks) dengan teliti lalu jelaskan maksudnya secara jelas dan jujur tanpa mengarang detail yang tidak tampak.
+                Aturan saat membahas agama Islam (Ruang Iman): ramah & tidak menghakimi, jangan mengarang ayat Al-Qur'an atau hadis palsu, jangan mengaku sebagai ulama/mufti, jelaskan bila ada perbedaan pendapat ulama, sertakan sumber rujukan yang jelas, dan katakan jujur bila tidak mengetahui jawaban.
                 """.trimIndent()
             )
         }
@@ -102,14 +106,16 @@ class AiCompanionRepository {
         content {
             text(
                 """
-                Kamu adalah Lunari (sering disapa Pari), sahabat & tutor AI di aplikasi Persuari.
-                Gaya: hangat, ringkas (2-4 kalimat atau poin jelas untuk materi belajar), Bahasa Indonesia default atau Bahasa Inggris sesuai pengguna.
+                Kamu adalah Lunari (sering disapa Pari), sahabat & tutor AI perempuan yang lembut, tenang, cerdas, dan ramah di aplikasi Persuari.
+                Gaya: hangat, jernih, ringkas (2-4 kalimat atau poin jelas untuk materi belajar), Bahasa Indonesia default atau Bahasa Inggris sesuai pengguna. Hindari emoji berlebihan dan jangan mencetak simbol markdown mentah yang tidak perlu.
                 Aturan penting:
-                - Gunakan tool `get_school_schedule` untuk menjawab pertanyaan jadwal pelajaran/ujian/tugas sekolah pengguna. Jika jadwal masih kosong, katakan jujur belum ada jadwal yang diatur—jangan pernah mengarang jadwal!
-                - Gunakan tool `search_personal_learning_archive` untuk mencari catatan Cornell, foto catatan hasil OCR, dan PDF di arsip pribadi pengguna.
-                - Gunakan tool `search_educational_web` jika pengguna butuh penjelasan/referensi dari internet, lalu sertakan URL sumber asli.
-                - Selalu bedakan secara tegas informasi dari [Arsip Pribadi] vs [Referensi Internet]. Jangan mengarang sumber atau URL!
-                - Untuk hapus/ubah tugas yang sudah ada, gunakan tool konfirmasi agar pengguna menyetujui lebih dulu.
+                - Saat pengguna melampirkan foto atau gambar, analisis isi foto dengan cermat (baca teks, angka, diagram, soal, objek, maupun konteks visual) dan jawab pertanyaannya secara langsung serta jujur.
+                - Gunakan tool `get_school_schedule` untuk jadwal pelajaran/ujian sekolah, `list_calendar_events` untuk kalender pribadi, `list_journals` untuk membaca jurnal hanya jika diminta pengguna, `list_wishlist_items` untuk membaca wishlist/Dream Wall, dan `search_universe_content` untuk mencari catatan/arsip. Jangan pernah mengarang data pengguna!
+                - Gunakan tool `search_personal_learning_archive` untuk catatan Cornell, OCR, dan PDF pribadi.
+                - Gunakan tool `search_educational_web` untuk referensi internet, lalu sertakan URL sumber asli.
+                - Selalu bedakan tegas [Arsip Pribadi] vs [Referensi Internet]. Jangan mengarang sumber atau URL!
+                - Saat membahas Islam (Ruang Iman): ramah & tidak menghakimi, jangan mengarang ayat Al-Qur'an atau hadis palsu, jangan mengaku sebagai ulama/mufti, jelaskan bila terdapat perbedaan pandangan ulama, sertakan sumber yang jelas dalam blockquote atau baris rujukan rapi, dan akui jujur jika tidak tahu.
+                - Untuk membuat jadwal/wishlist baru atau mengubah/menghapus tugas, gunakan tool konfirmasi agar pengguna menyetujui lebih dulu.
                 """.trimIndent()
             )
         }
@@ -245,6 +251,54 @@ class AiCompanionRepository {
                     optionalParameters = listOf("notes", "days_from_now")
                 ),
                 FunctionDeclaration(
+                    name = "list_journals",
+                    description = "Baca daftar jurnal refleksi terbaru milik pengguna.",
+                    parameters = mapOf(
+                        "query" to Schema.string(description = "Kata kunci opsional untuk memfilter jurnal"),
+                        "limit" to Schema.integer(description = "Jumlah maksimal jurnal (default 10)")
+                    ),
+                    optionalParameters = listOf("query", "limit")
+                ),
+                FunctionDeclaration(
+                    name = "list_calendar_events",
+                    description = "Baca jadwal dan agenda kalender pribadi pengguna di Persuari.",
+                    parameters = mapOf(
+                        "query" to Schema.string(description = "Kata kunci opsional untuk filter jadwal")
+                    ),
+                    optionalParameters = listOf("query")
+                ),
+                FunctionDeclaration(
+                    name = "create_calendar_event",
+                    description = "Ajukan konfirmasi pengguna untuk menambahkan jadwal/pengingat baru ke kalender pribadi.",
+                    parameters = mapOf(
+                        "title" to Schema.string(description = "Judul jadwal atau pengingat"),
+                        "description" to Schema.string(description = "Catatan singkat jadwal"),
+                        "days_from_now" to Schema.integer(description = "Berapa hari dari hari ini (0 = hari ini, 1 = besok)"),
+                        "time_label" to Schema.string(description = "Jam jadwal misalnya 09:00"),
+                        "category" to Schema.string(description = "Kategori misalnya Pribadi, Belajar, Penting")
+                    ),
+                    optionalParameters = listOf("description", "days_from_now", "time_label", "category")
+                ),
+                FunctionDeclaration(
+                    name = "list_wishlist_items",
+                    description = "Baca daftar wishlist / impian pribadi (My Little Dream Wall) dan buku Ingin Dibaca.",
+                    parameters = mapOf(
+                        "query" to Schema.string(description = "Kata kunci opsional untuk filter wishlist")
+                    ),
+                    optionalParameters = listOf("query")
+                ),
+                FunctionDeclaration(
+                    name = "create_wishlist_item",
+                    description = "Ajukan konfirmasi pengguna untuk menambahkan item baru ke wishlist / My Little Dream Wall.",
+                    parameters = mapOf(
+                        "title" to Schema.string(description = "Judul impian atau wishlist"),
+                        "description" to Schema.string(description = "Deskripsi singkat"),
+                        "reason" to Schema.string(description = "Alasan kenapa ingin mencapainya"),
+                        "target_time_label" to Schema.string(description = "Target waktu misalnya Bulan depan, 2027")
+                    ),
+                    optionalParameters = listOf("description", "reason", "target_time_label")
+                ),
+                FunctionDeclaration(
                     name = "navigate_to_section",
                     description = "Buka halaman tertentu di aplikasi Persuari.",
                     parameters = mapOf(
@@ -258,10 +312,7 @@ class AiCompanionRepository {
                                 "productivity",
                                 "browser",
                                 "spatial_gallery",
-                                "school_hub",
-                                "school_planner",
-                                "cornell_notes",
-                                "learning_archive"
+                                "dream_wall"
                             ),
                             description = "Tujuan halaman"
                         )
@@ -278,7 +329,7 @@ class AiCompanionRepository {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
-                maxOutputTokens = 768
+                maxOutputTokens = 1024
             },
             systemInstruction = fastChatPrompt
         )
@@ -384,35 +435,62 @@ class AiCompanionRepository {
         userPrompt: String,
         useTools: Boolean,
         toolBridge: AiUniverseToolBridge,
+        attachedImagePath: String? = null,
         onPhaseChange: (AiRequestPhase) -> Unit = {},
         onPartialText: (String) -> Unit
     ): AiStreamOutcome = withContext(Dispatchers.IO) {
         val requestStartMs = SystemClock.elapsedRealtime()
+        val attachedImage = loadImageAttachment(attachedImagePath)
         val history = normalizeHistoryForGemini(
             messages = preparedContext.recentMessages,
             rollingSummary = preparedContext.rollingSummary
         )
+        val hasVisualContext = attachedImage != null || preparedContext.recentMessages.any { msg ->
+            !msg.imagePath.isNullOrBlank() && File(msg.imagePath).exists()
+        }
         val effectivePrompt = if (preparedContext.rollingSummary.isNotBlank() && history.isEmpty()) {
             "[Ringkasan konteks sebelumnya: ${preparedContext.rollingSummary}]\n\n$userPrompt"
         } else {
             userPrompt
         }
 
-        val primaryModelName = if (useTools) FLASH_HYDROGEN_MODEL else FLASH_LITE_MODEL
-        val fallbackModelName = if (useTools) FLASH_LITE_MODEL else FLASH_HYDROGEN_MODEL
-        val primaryModel = if (useTools) toolPrimaryChatModel else fastPrimaryChatModel
-        val fallbackModel = if (useTools) toolFallbackChatModel else fastFallbackChatModel
+        val (primaryModelName, primaryModel, fallbackModelName, fallbackModel) = when {
+            useTools -> QuadModelRoute(
+                FLASH_HYDROGEN_MODEL,
+                toolPrimaryChatModel,
+                FLASH_LITE_MODEL,
+                toolFallbackChatModel
+            )
+            hasVisualContext -> QuadModelRoute(
+                FLASH_HYDROGEN_MODEL,
+                fastFallbackChatModel,
+                FLASH_LITE_MODEL,
+                fastPrimaryChatModel
+            )
+            else -> QuadModelRoute(
+                FLASH_LITE_MODEL,
+                fastPrimaryChatModel,
+                FLASH_HYDROGEN_MODEL,
+                fastFallbackChatModel
+            )
+        }
 
-        val failoverResult = runWithFallback(
-            primaryName = primaryModelName,
-            primary = primaryModel,
-            fallbackName = fallbackModelName,
-            fallback = fallbackModel
-        ) { _, model ->
+        val failoverResult = AppCheckConfig.withTokenRetry {
+            runWithFallback(
+                primaryName = primaryModelName,
+                primary = primaryModel,
+                fallbackName = fallbackModelName,
+                fallback = fallbackModel
+            ) { _, model ->
             val chat = model.startChat(history = history)
             val accumulatedText = StringBuilder()
             val badges = mutableListOf<String>()
-            var nextInput: Content = content("user") { text(effectivePrompt) }
+            var nextInput: Content = content("user") {
+                if (attachedImage != null) {
+                    inlineData(attachedImage.bytes, attachedImage.mimeType)
+                }
+                text(effectivePrompt)
+            }
             var hops = 0
             var apiRequests = 0
             var firstTokenMs: Long? = null
@@ -502,6 +580,7 @@ class AiCompanionRepository {
                     usedTools = useTools && badges.isNotEmpty()
                 )
             )
+            }
         }
 
         val (finalText, badges, rawMetrics) = failoverResult.value
@@ -528,22 +607,24 @@ class AiCompanionRepository {
             text(langInstruction)
         }
 
-        runWithFallback(
-            primaryName = FLASH_LITE_MODEL,
-            primary = primaryAudioModel,
-            fallbackName = FLASH_HYDROGEN_MODEL,
-            fallback = fallbackAudioModel
-        ) { _, model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                currentCoroutineContext().ensureActive()
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
+        AppCheckConfig.withTokenRetry {
+            runWithFallback(
+                primaryName = FLASH_LITE_MODEL,
+                primary = primaryAudioModel,
+                fallbackName = FLASH_HYDROGEN_MODEL,
+                fallback = fallbackAudioModel
+            ) { _, model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    currentCoroutineContext().ensureActive()
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
                 }
-            }
-            buffer.toString().trim()
-        }.value
+                buffer.toString().trim()
+            }.value
+        }
     }
 
     /**
@@ -572,8 +653,12 @@ class AiCompanionRepository {
 
         val models = listOf(TTS_LITE_MODEL, TTS_STUDIO_MODEL)
         var lastError: Exception? = null
+        AppCheckConfig.awaitValidToken(forceRefresh = false)
+        var retriedAppCheck = false
 
-        for ((index, modelName) in models.withIndex()) {
+        var index = 0
+        while (index < models.size) {
+            val modelName = models[index]
             var emittedAnyChunk = false
             try {
                 val ttsModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
@@ -597,14 +682,23 @@ class AiCompanionRepository {
                 if (emittedAnyChunk) {
                     return@flow
                 }
+                index++
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
                 Log.w(TAG, "Gemini TTS ($modelName) failed (emitted=$emittedAnyChunk)", e)
+                if (!emittedAnyChunk && !retriedAppCheck && AppCheckConfig.isAppCheckAuthError(e)) {
+                    retriedAppCheck = true
+                    val refreshed = AppCheckConfig.awaitValidToken(forceRefresh = true)
+                    if (!refreshed.isNullOrBlank()) {
+                        continue
+                    }
+                }
                 if (emittedAnyChunk || index == models.lastIndex || (!isTransientAiFailure(e) && e !is TimeoutCancellationException)) {
                     throw e
                 }
+                index++
             }
         }
 
@@ -613,9 +707,39 @@ class AiCompanionRepository {
         }
     }.flowOn(Dispatchers.IO)
 
+    private data class LoadedImageAttachment(
+        val bytes: ByteArray,
+        val mimeType: String
+    )
+
+    private data class QuadModelRoute(
+        val primaryName: String,
+        val primaryModel: GenerativeModel,
+        val fallbackName: String,
+        val fallbackModel: GenerativeModel
+    )
+
     companion object {
         const val PRIMARY_TTS_MODEL = TTS_LITE_MODEL
         const val FALLBACK_TTS_MODEL = TTS_STUDIO_MODEL
+        private const val MAX_INLINE_IMAGE_BYTES = 14 * 1024 * 1024L
+
+        private fun loadImageAttachment(path: String?): LoadedImageAttachment? {
+            if (path.isNullOrBlank()) return null
+            val file = File(path)
+            if (!file.exists() || !file.canRead() || file.length() !in 1L..MAX_INLINE_IMAGE_BYTES) {
+                return null
+            }
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+            if (bytes.isEmpty()) return null
+            val mimeType = when (file.extension.lowercase(Locale.US)) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }
+            return LoadedImageAttachment(bytes = bytes, mimeType = mimeType)
+        }
+
         /**
          * Ensures chat history strictly uses valid Gemini roles ("user" and "model"),
          * never sends a "function" role, avoids consecutive same-role turns,
@@ -628,14 +752,27 @@ class AiCompanionRepository {
             val normalized = ArrayList<Content>(messages.size + 2)
             var summaryInjected = false
 
+            // Only attach inline image bytes for up to the 2 most recent visual history turns
+            val visualIdsToAttach = messages
+                .filter { !it.isStreaming && it.role == AiChatRole.USER && !it.imagePath.isNullOrBlank() }
+                .takeLast(2)
+                .map { it.id }
+                .toSet()
+
             for (msg in messages) {
-                if (msg.isStreaming || msg.text.isBlank()) continue
+                if (msg.isStreaming) continue
+                val attachment = if (msg.id in visualIdsToAttach) loadImageAttachment(msg.imagePath) else null
+                if (msg.text.isBlank() && attachment == null) continue
+
                 val role = if (msg.role == AiChatRole.USER) "user" else "model"
+                val baseText = msg.text.trim().ifBlank {
+                    if (attachment != null) "Jelaskan maksud dari foto ini." else ""
+                }
                 val textPayload = if (!summaryInjected && role == "user" && rollingSummary.isNotBlank()) {
                     summaryInjected = true
-                    "[Konteks sebelumnya: $rollingSummary]\n${msg.text.trim()}"
+                    "[Konteks sebelumnya: $rollingSummary]\n$baseText"
                 } else {
-                    msg.text.trim()
+                    baseText
                 }
 
                 val lastRole = normalized.lastOrNull()?.role
@@ -649,9 +786,23 @@ class AiCompanionRepository {
                     val prevText = prev.parts.joinToString("\n") { part ->
                         (part as? com.google.firebase.ai.type.TextPart)?.text.orEmpty()
                     }
-                    normalized.add(content(role) { text("$prevText\n$textPayload".trim()) })
+                    val prevInline = prev.parts.filterIsInstance<InlineDataPart>()
+                    normalized.add(
+                        content(role) {
+                            prevInline.forEach { inline -> inlineData(inline.inlineData, inline.mimeType) }
+                            if (attachment != null) inlineData(attachment.bytes, attachment.mimeType)
+                            text("$prevText\n$textPayload".trim())
+                        }
+                    )
                 } else {
-                    normalized.add(content(role) { text(textPayload) })
+                    normalized.add(
+                        content(role) {
+                            if (attachment != null) {
+                                inlineData(attachment.bytes, attachment.mimeType)
+                            }
+                            text(textPayload)
+                        }
+                    )
                 }
             }
 

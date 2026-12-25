@@ -278,7 +278,11 @@ fun resolveEffectiveLunariCustomization(
         DefaultThemes.FOREST_MEMORIES_ID -> AquariumTintPreset.FOREST_SPRING
         DefaultThemes.VINTAGE_JOURNAL_ID -> AquariumTintPreset.WARM_AMBER
         DefaultThemes.OCEAN_GLASS_ID -> AquariumTintPreset.CLASSIC_WATER
-        else -> if (activeTheme.isDark) AquariumTintPreset.AQUA_DREAM else AquariumTintPreset.WARM_AMBER
+        DefaultThemes.CLOUD_BLUE_ID -> AquariumTintPreset.CLASSIC_WATER
+        DefaultThemes.BLUSH_PINK_ID -> AquariumTintPreset.WARM_AMBER
+        DefaultThemes.CLOUD_PINK_BLUE_ID -> AquariumTintPreset.LAVENDER_TIDE
+        DefaultThemes.CLOUD_YELLOW_BLUE_ID -> AquariumTintPreset.CLASSIC_WATER
+        else -> if (activeTheme.isDark) AquariumTintPreset.AQUA_DREAM else AquariumTintPreset.CLASSIC_WATER
     }
     val syncedPalette = when (activeTheme.id) {
         DefaultThemes.AQUA_DREAM_ID -> LunariMantlePalette.AQUA_TEAL
@@ -287,12 +291,16 @@ fun resolveEffectiveLunariCustomization(
         DefaultThemes.FOREST_MEMORIES_ID -> LunariMantlePalette.EMERALD_SEA
         DefaultThemes.VINTAGE_JOURNAL_ID -> LunariMantlePalette.GOLD_CELESTIAL
         DefaultThemes.OCEAN_GLASS_ID -> LunariMantlePalette.AQUA_TEAL
+        DefaultThemes.CLOUD_BLUE_ID -> LunariMantlePalette.ROYAL_BLUE
+        DefaultThemes.BLUSH_PINK_ID -> LunariMantlePalette.ROSE_CORAL
+        DefaultThemes.CLOUD_PINK_BLUE_ID -> LunariMantlePalette.LAVENDER_MIST
+        DefaultThemes.CLOUD_YELLOW_BLUE_ID -> LunariMantlePalette.GOLD_CELESTIAL
         else -> saved.mantlePalette
     }
     val syncedOrnament = when (activeTheme.id) {
         DefaultThemes.MIDNIGHT_GALAXY_ID -> LunariOrnament.ORBIT_STARS
-        DefaultThemes.AQUA_DREAM_ID, DefaultThemes.OCEAN_GLASS_ID -> LunariOrnament.BUBBLE_AURA
-        DefaultThemes.LAVENDER_DREAM_ID -> LunariOrnament.MOON_CRESCENT
+        DefaultThemes.AQUA_DREAM_ID, DefaultThemes.OCEAN_GLASS_ID, DefaultThemes.CLOUD_BLUE_ID, DefaultThemes.CLOUD_PINK_BLUE_ID, DefaultThemes.CLOUD_YELLOW_BLUE_ID -> LunariOrnament.BUBBLE_AURA
+        DefaultThemes.LAVENDER_DREAM_ID, DefaultThemes.BLUSH_PINK_ID -> LunariOrnament.MOON_CRESCENT
         DefaultThemes.FOREST_MEMORIES_ID -> LunariOrnament.FIREFLIES
         else -> saved.ornament
     }

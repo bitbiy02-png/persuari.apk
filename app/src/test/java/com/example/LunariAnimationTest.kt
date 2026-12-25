@@ -150,7 +150,7 @@ class LunariAnimationTest {
     }
 
     @Test
-    fun `floating companion requires first happy tap then second tap opens chat`() {
+    fun `floating companion single tap opens Lunari View directly`() {
         composeTestRule.setContent {
             MyLittleUniverseTheme {
                 UniverseApp()
@@ -158,17 +158,12 @@ class LunariAnimationTest {
         }
         composeTestRule.waitForIdle()
 
-        // First tap triggers happy reaction & prompt hint without opening sheet
+        // Single tap immediately opens Lunari View
         composeTestRule.onNodeWithTag("ai_floating_mascot_btn").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Ketuk lagi untuk chat").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("ai_assistant_sheet").assertDoesNotExist()
-
-        // Second tap opens chat sheet
-        composeTestRule.onNodeWithTag("ai_floating_mascot_btn").performClick()
-        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.mainClock.advanceTimeBy(450)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("ai_assistant_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ai_lunari_view_status_pill").assertIsDisplayed()
     }
 
     @Test
